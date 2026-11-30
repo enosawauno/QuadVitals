@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.IO.MemoryMappedFiles;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using QuadVitals.Core;
@@ -32,6 +35,20 @@ namespace QuadVitals.Core.Tests
 
             using (MetricsChannel.Writer writer = new MetricsChannel.Writer(TestMapName))
             {
+                using (MemoryMappedFile probe = MemoryMappedFile.OpenExisting(
+                           TestMapName, MemoryMappedFileRights.ReadPermissions))
+                {
+                    MemoryMappedFileSecurity acl = probe.GetAccessControl();
+                    True(acl.AreAccessRulesProtected, "映射 DACL 为显式保护");
+                    SecurityIdentifier currentUser = WindowsIdentity.GetCurrent().User;
+                    bool hasUser = false;
+                    foreach (AccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                    {
+                        if (rule.IdentityReference != null && rule.IdentityReference.Equals(currentUser)) hasUser = true;
+                    }
+                    True(hasUser, "映射 DACL 含当前用户");
+                }
+
                 MetricsSnapshot published = new MetricsSnapshot
                 {
                     Flags = MetricFlags.CpuValid | MetricFlags.AgentAlive,

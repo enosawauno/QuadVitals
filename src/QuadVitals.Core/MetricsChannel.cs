@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 
 namespace QuadVitals.Core
@@ -59,7 +61,24 @@ namespace QuadVitals.Core
             public Writer(string mapName)
             {
                 string effective = string.IsNullOrEmpty(mapName) ? MapName : mapName;
-                _file = MemoryMappedFile.CreateOrOpen(effective, MetricsSnapshot.SizeBytes);
+                // The default DACL is the creator's token, which happens to be close to what the
+                // readers need; protecting an explicit one keeps the principals visible in code and
+                // stops inheritance from widening the mapping later. It is not a boundary against
+                // another process of the same user: that process can write the mapping directly.
+                MemoryMappedFileSecurity security = CreateSecurity();
+                try
+                {
+                    _file = MemoryMappedFile.CreateOrOpen(effective, MetricsSnapshot.SizeBytes,
+                        MemoryMappedFileAccess.ReadWrite, MemoryMappedFileOptions.None, security,
+                        HandleInheritability.None);
+                }
+                catch (Exception)
+                {
+                    // Constrained systems can reject the security overload; publishing still works.
+                    _file = MemoryMappedFile.CreateOrOpen(effective, MetricsSnapshot.SizeBytes);
+                }
+                try { _file.SetAccessControl(security); }
+                catch (Exception) { }
                 _view = _file.CreateViewAccessor(0, MetricsSnapshot.SizeBytes, MemoryMappedFileAccess.ReadWrite);
 
                 // Publish an initially-empty snapshot so readers see a valid (stale) header
@@ -95,6 +114,25 @@ namespace QuadVitals.Core
                 snapshot.Sequence = _sequence;
                 _view.Write((long)MetricsSnapshot.SequenceOffset, _sequence);
                 Thread.MemoryBarrier();
+            }
+
+            private static MemoryMappedFileSecurity CreateSecurity()
+            {
+                MemoryMappedFileSecurity security = new MemoryMappedFileSecurity();
+                security.SetAccessRuleProtection(true, false);
+                SecurityIdentifier user = WindowsIdentity.GetCurrent().User;
+                if (user != null)
+                {
+                    security.AddAccessRule(new AccessRule<MemoryMappedFileRights>(
+                        user, MemoryMappedFileRights.FullControl, AccessControlType.Allow));
+                }
+                security.AddAccessRule(new AccessRule<MemoryMappedFileRights>(
+                    new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+                    MemoryMappedFileRights.FullControl, AccessControlType.Allow));
+                security.AddAccessRule(new AccessRule<MemoryMappedFileRights>(
+                    new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                    MemoryMappedFileRights.FullControl, AccessControlType.Allow));
+                return security;
             }
 
             public void Dispose()
