@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 
 namespace QuadVitals.Core
 {
@@ -25,6 +26,14 @@ namespace QuadVitals.Core
         public static string ComputeFileSha256(string path)
         {
             using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                return ComputeStreamSha256(stream);
+            }
+        }
+
+        /// <summary>Hashes the stream from its current position; the caller keeps ownership.</summary>
+        public static string ComputeStreamSha256(Stream stream)
+        {
             using (SHA256 sha = SHA256.Create())
             {
                 byte[] hash = sha.ComputeHash(stream);
@@ -136,11 +145,80 @@ namespace QuadVitals.Core
         }
 
         /// <summary>
+        /// Opens the downloaded file, hashes it through the same handle, and keeps that handle open
+        /// with <see cref="FileShare.Read"/> until the installer image has been loaded. Without the
+        /// handle, a local process could replace the file between the hash check and the launch.
+        /// The handle does not stop a same-user process from writing the file before this open; that
+        /// write makes the hash fail, which is the intended outcome.
+        /// </summary>
+        public static VerifiedInstaller OpenVerified(UpdateManifest manifest, string filePath, out string error)
+        {
+            error = string.Empty;
+            if (manifest == null) { error = "no-manifest"; return null; }
+
+            FileStream stream;
+            try
+            {
+                stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+            catch (FileNotFoundException) { error = "installer-missing"; return null; }
+            catch (DirectoryNotFoundException) { error = "installer-missing"; return null; }
+            catch (Exception ex)
+            {
+                error = "installer-unreadable:" + ex.GetType().Name;
+                return null;
+            }
+
+            try
+            {
+                if (manifest.SetupSize > 0 && stream.Length != manifest.SetupSize)
+                {
+                    error = "size-mismatch";
+                    stream.Dispose();
+                    return null;
+                }
+
+                string actual;
+                try
+                {
+                    actual = UpdateHashing.ComputeStreamSha256(stream);
+                }
+                catch (Exception ex)
+                {
+                    error = "hash-failed:" + ex.GetType().Name;
+                    stream.Dispose();
+                    return null;
+                }
+
+                if (!UpdateHashing.Matches(manifest.SetupSha256, actual))
+                {
+                    error = "hash-mismatch";
+                    stream.Dispose();
+                    return null;
+                }
+
+                stream.Position = 0;
+                return new VerifiedInstaller(filePath, actual, stream);
+            }
+            catch (Exception ex)
+            {
+                error = "hash-failed:" + ex.GetType().Name;
+                stream.Dispose();
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Starts the verified installer with the user's own rights. The wizard elevates for the
         /// scheduled task itself; launching it elevated here would hand Explorer restart an
         /// administrator desktop.
         /// </summary>
         public static bool Launch(string installerPath, out string error)
+        {
+            return StartInstaller(installerPath, out error);
+        }
+
+        internal static bool StartInstaller(string installerPath, out string error)
         {
             error = string.Empty;
             try
@@ -163,6 +241,60 @@ namespace QuadVitals.Core
                 error = "launch-failed:" + ex.GetType().Name;
                 return false;
             }
+        }
+    }
+
+    /// <summary>
+    /// A downloaded installer whose hash was checked through the handle that stays open until the
+    /// image is loaded. The handle denies write and delete sharing, so the path cannot be swapped
+    /// between verification and launch.
+    /// </summary>
+    public sealed class VerifiedInstaller : IDisposable
+    {
+        private FileStream _stream;
+        private bool _disposed;
+
+        internal VerifiedInstaller(string path, string sha256, FileStream stream)
+        {
+            Path = path;
+            Sha256 = sha256;
+            _stream = stream;
+        }
+
+        public string Path { get; private set; }
+        public string Sha256 { get; private set; }
+
+        /// <summary>Starts the installer and holds the handle briefly so the image is mapped first.</summary>
+        public bool Launch(out string error)
+        {
+            try
+            {
+                if (_disposed || _stream == null)
+                {
+                    error = "installer-closed";
+                    return false;
+                }
+
+                bool started = UpdateInstaller.StartInstaller(Path, out error);
+                if (started)
+                {
+                    // ShellExecute returns before the new process has necessarily opened its image;
+                    // keeping the share-deny handle for a moment closes the replacement window.
+                    Thread.Sleep(1500);
+                }
+                return started;
+            }
+            finally
+            {
+                Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_stream != null) { _stream.Dispose(); _stream = null; }
         }
     }
 }

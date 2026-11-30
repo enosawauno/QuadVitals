@@ -160,26 +160,28 @@ namespace QuadVitals.Settings
 
                 Report(new UpdateFlowState(UpdatePhase.Verifying, "正在校验安装包…"));
 
-                string actualHash;
                 string verifyError;
-                if (!UpdateInstaller.Verify(manifest, destination, out actualHash, out verifyError))
+                using (VerifiedInstaller installer = UpdateInstaller.OpenVerified(manifest, destination, out verifyError))
                 {
-                    DeleteQuietly(destination);
-                    Report(new UpdateFlowState(UpdatePhase.Failed,
-                        "安装包校验未通过（" + DescribeVerifyFailure(verifyError) + "），文件已删除。", true));
-                    return;
-                }
+                    if (installer == null)
+                    {
+                        DeleteQuietly(destination);
+                        Report(new UpdateFlowState(UpdatePhase.Failed,
+                            "安装包校验未通过（" + DescribeVerifyFailure(verifyError) + "），文件已删除。", true));
+                        return;
+                    }
 
-                string launchError;
-                if (!UpdateInstaller.Launch(destination, out launchError))
-                {
-                    Report(new UpdateFlowState(UpdatePhase.Failed,
-                        "无法启动安装程序：" + DescribeFailure(launchError), true));
-                    return;
-                }
+                    string launchError;
+                    if (!installer.Launch(out launchError))
+                    {
+                        Report(new UpdateFlowState(UpdatePhase.Failed,
+                            "无法启动安装程序：" + DescribeFailure(launchError), true));
+                        return;
+                    }
 
-                Report(new UpdateFlowState(UpdatePhase.Launching,
-                    "安装包校验通过（" + ShortHash(actualHash) + "），正在启动安装程序…"));
+                    Report(new UpdateFlowState(UpdatePhase.Launching,
+                        "安装包校验通过（" + ShortHash(installer.Sha256) + "），正在启动安装程序…"));
+                }
             }
             catch (Exception)
             {

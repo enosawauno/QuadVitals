@@ -255,7 +255,33 @@ namespace QuadVitals.Core.Tests
                 True(UpdateInstaller.Verify(manifest, file, out actual, out error), "大小与哈希都一致时通过");
                 Equal(manifest.SetupSha256, actual, "带出实际哈希供界面显示");
 
+                VerifiedInstaller held = UpdateInstaller.OpenVerified(manifest, file, out error);
+                True(held != null, "已验证句柄可以打开");
+                if (held != null)
+                {
+                    bool writeBlocked = false;
+                    try
+                    {
+                        using (FileStream writer = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) { }
+                    }
+                    catch (IOException) { writeBlocked = true; }
+                    True(writeBlocked, "句柄打开期间安装包不可写");
+
+                    bool deleteBlocked = false;
+                    try { File.Delete(file); }
+                    catch (IOException) { deleteBlocked = true; }
+                    catch (UnauthorizedAccessException) { deleteBlocked = true; }
+                    True(deleteBlocked, "句柄打开期间安装包不可删");
+
+                    Equal(manifest.SetupSha256, held.Sha256, "已验证句柄带出哈希");
+                    held.Dispose();
+                }
+                True(File.Exists(file), "句柄释放后文件仍在");
+
                 File.WriteAllBytes(file, new byte[] { 0x61, 0x62, 0x64 });
+                VerifiedInstaller badHeld = UpdateInstaller.OpenVerified(manifest, file, out error);
+                True(badHeld == null, "内容被改过时 OpenVerified 返回 null");
+                Equal("hash-mismatch", error, "OpenVerified 的哈希错误码");
                 True(!UpdateInstaller.Verify(manifest, file, out actual, out error), "内容被改过则不通过");
                 Equal("hash-mismatch", error, "内容被改的错误码");
 
