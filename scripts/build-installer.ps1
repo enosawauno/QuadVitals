@@ -119,6 +119,7 @@ foreach ($dll in @($coreDll, $uiDll)) {
 $sources = @(
     (Join-Path $root 'src\QuadVitals.Setup\Program.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\InstallerCore.cs'),
+    (Join-Path $root 'src\QuadVitals.Setup\InstallerCore.Cleanup.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\SetupWindow.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\SetupWindow.Shell.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\SetupWindow.Welcome.cs'),

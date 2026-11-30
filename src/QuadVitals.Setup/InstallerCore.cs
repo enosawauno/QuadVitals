@@ -16,7 +16,7 @@ namespace QuadVitals.Setup
     /// <c>scripts\uninstall.ps1</c> the repo tests, run in a hidden process: the tested path stays
     /// the only path, and the user never sees a console window.
     /// </summary>
-    internal sealed class InstallerCore
+    internal sealed partial class InstallerCore
     {
         private const string InstallScript = "install.ps1";
         private const string UninstallScript = "uninstall.ps1";
@@ -741,6 +741,7 @@ namespace QuadVitals.Setup
                 RestartShellForUninstall();
             }
             TryDeleteLeftovers(installDir);
+            ScheduleEmptyInstallDirCleanup(installDir);
 
             return exitCode == 0
                 ? InstallResult.Success(null)
