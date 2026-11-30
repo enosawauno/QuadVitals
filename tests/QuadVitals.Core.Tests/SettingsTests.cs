@@ -180,9 +180,15 @@ namespace QuadVitals.Core.Tests
             Settings fresh = Settings.CreateDefault();
             Equal(Settings.RenderPolicyAlways, fresh.RenderPolicy, "默认全局重绘");
             Equal(true, fresh.PauseAnimationsOnBattery, "电池模式默认暂停动画");
+            Equal(false, fresh.MonitorOnBattery, "默认不在电池下继续采样");
             Settings old = new Settings();
             old.Normalize();
             Equal(true, old.PauseAnimationsOnBattery, "旧配置缺字段时按暂停处理");
+            Equal(false, old.MonitorOnBattery, "旧配置缺 monitorOnBattery 时按关闭处理");
+            Settings batteryMonitor = Settings.CreateDefault();
+            batteryMonitor.MonitorOnBattery = true;
+            batteryMonitor.Normalize();
+            Equal(true, batteryMonitor.MonitorOnBattery, "用户开启电池监控后保持开启");
             Settings battery = Settings.CreateDefault();
             battery.PauseAnimationsOnBattery = false;
             battery.Normalize();
@@ -864,6 +870,7 @@ namespace QuadVitals.Core.Tests
             original.CurveStyle = Settings.CurvePolyline;
             original.IndicatorStyle = Settings.IndicatorCapsule;
             original.PauseAnimationsOnBattery = false;
+            original.MonitorOnBattery = true;
             original.RenderPolicy = Settings.RenderPolicyFullscreen;
             original.Items[1].Lines[0].Color = "#FF00CC6A";
             original.Save(path);
@@ -876,6 +883,7 @@ namespace QuadVitals.Core.Tests
             True(json.Contains("\"indicatorStyle\""), "JSON 含 indicatorStyle");
             True(!json.Contains("\"animationMode\""), "JSON 不再写 animationMode");
             True(json.Contains("\"pauseAnimationsOnBattery\""), "JSON 含 pauseAnimationsOnBattery");
+            True(json.Contains("\"monitorOnBattery\""), "JSON 含 monitorOnBattery");
             True(json.Contains("\"renderPolicy\""), "JSON 含 renderPolicy");
             True(!json.Contains("\"fill2\""), "JSON 不再写 fill2");
             True(!json.Contains("\"verticalSpacing\""), "JSON 不再写 verticalSpacing");
@@ -892,6 +900,7 @@ namespace QuadVitals.Core.Tests
             Equal(Settings.CurvePolyline, loaded.CurveStyle, "曲线样式保持");
             Equal(Settings.IndicatorCapsule, loaded.IndicatorStyle, "指示器样式保持");
             Equal(false, loaded.PauseAnimationsOnBattery, "电池暂停偏好保持");
+            Equal(true, loaded.MonitorOnBattery, "电池监控偏好保持");
             Equal(Settings.RenderPolicyFullscreen, loaded.RenderPolicy, "渲染策略保持");
             Equal("#FF00CC6A", loaded.Items[1].Lines[0].Color, "行颜色保持");
             Equal(16, loaded.Items[0].HistoryColumns, "柱数保持");

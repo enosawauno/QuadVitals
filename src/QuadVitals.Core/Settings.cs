@@ -413,6 +413,13 @@ namespace QuadVitals.Core
         public bool StartAgentWithWindows { get; set; }
 
         /// <summary>
+        /// 电池供电时继续采样。默认 false：登录任务沿用 Windows 的“拔电停止”；开关打开后任务改成
+        /// 允许电池启动且不因切换到电池而停止。任务由传感器重启路径重建，所以改完要重启传感器。
+        /// </summary>
+        [DataMember(Name = "monitorOnBattery")]
+        public bool MonitorOnBattery { get; set; }
+
+        /// <summary>
         /// 概览「风扇」卡显示哪一路。-1 = 自动（第一路有读数的通道）；否则是 SuperIO 的通道号。
         /// 通道号是唯一的稳定身份：LHM 只给位置名，标签由板型表决定（见 <see cref="FanLabels"/>）。
         /// </summary>
@@ -478,7 +485,8 @@ namespace QuadVitals.Core
                 PauseAnimationsOnBattery = true,
                 RenderPolicy = RenderPolicyAlways,
                 DeviceMetrics = new DeviceMetricChoices(),
-                StartAgentWithWindows = false
+                StartAgentWithWindows = false,
+                MonitorOnBattery = false
             };
 
             // Default band = the XMeters mould measured in S3.

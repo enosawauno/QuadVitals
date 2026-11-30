@@ -7,6 +7,7 @@ param(
     [string]$AgentArguments = '--quiet',
     [string]$TaskName = 'QuadVitals Agent',
     [string]$AgentExe = '',
+    [switch]$MonitorOnBattery,
     [switch]$Elevated
 )
 $ErrorActionPreference = 'Stop'
@@ -31,6 +32,7 @@ if (-not $Elevated -and -not (Test-Elevated)) {
              ' -Elevated -AgentArguments "' + $AgentArguments + '" -TaskName "' + $TaskName + '"' +
              ' -AgentExe "' + $AgentExe + '"' +
              ' > "' + $log + '" 2>&1'
+    if ($MonitorOnBattery) { $inner = $inner.Replace(' > "' + $log + '" 2>&1', ' -MonitorOnBattery > "' + $log + '" 2>&1') }
     $proc = $null
     try {
         $proc = Start-Process cmd -ArgumentList '/c', $inner -Verb RunAs -PassThru -Wait -WindowStyle Hidden
@@ -48,13 +50,19 @@ if (-not $Elevated -and -not (Test-Elevated)) {
     exit 0
 }
 
-# /RL HIGHEST = highest privileges available, /SC ONLOGON = only after logon.
-# /TR takes one string; quote the exe only when its path needs it.
+# ONLOGON + HIGHEST, built through the ScheduledTasks module: schtasks /Create cannot set the two
+# battery flags, and the dashboard exposes "continue on battery" as a preference.
 $command = if ($agentExe -match '\s') { '"' + $agentExe + '" ' + $AgentArguments } else { $agentExe + ' ' + $AgentArguments }
 "creating task: $TaskName"
 "  command: $command"
-& schtasks.exe /Create /TN $TaskName /TR $command /SC ONLOGON /RL HIGHEST /F
-if ($LASTEXITCODE -ne 0) { throw "schtasks failed with $LASTEXITCODE" }
+$currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$action = New-ScheduledTaskAction -Execute $agentExe -Argument $AgentArguments
+$principal = New-ScheduledTaskPrincipal -UserId $currentUser -LogonType Interactive -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew
+$settings.DisallowStartIfOnBatteries = -not $MonitorOnBattery
+$settings.StopIfGoingOnBatteries = -not $MonitorOnBattery
+$settings.ExecutionTimeLimit = 'PT0S'
+Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
 
 "task installed"
 # Deliberately no `schtasks /Query /FO LIST /V` here: that output is in the console OEM code page and

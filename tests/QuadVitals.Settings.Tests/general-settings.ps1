@@ -86,7 +86,7 @@ if ($null -ne $generalPanel) {
     # is sized once instead of growing a row at a time.
     # A short settings list does not take the 640x427 board the form dialogs use: the height follows
     # the content, and the width matches the sensor panel instead of leaving half a sheet empty.
-    Check 'the panel is a 613x417 card' (([math]::Abs($generalPanel.ActualWidth - 613) -le 0.5) -and ([math]::Abs($generalPanel.ActualHeight - 417) -le 0.5)) ("size=" + [math]::Round($generalPanel.ActualWidth) + "x" + [math]::Round($generalPanel.ActualHeight))
+    Check 'the panel is a 613x455 card' (([math]::Abs($generalPanel.ActualWidth - 613) -le 0.5) -and ([math]::Abs($generalPanel.ActualHeight - 455) -le 0.5)) ("size=" + [math]::Round($generalPanel.ActualWidth) + "x" + [math]::Round($generalPanel.ActualHeight))
     # The scheduler hint under the switch was removed on request: the switch only stores a
     # preference, and the install-time script name is not something the dialog should carry.
     $hintLines = 0
@@ -100,6 +100,12 @@ Check 'the panel carries the autostart switch' ($null -ne $autoStart) ''
 if ($null -ne $autoStart) {
     $saved = [bool](Read-Settings $generalWindow).StartAgentWithWindows
     Check 'the switch reflects the saved preference' ($autoStart.IsChecked -eq $saved) ("checked=" + $autoStart.IsChecked + " saved=" + $saved)
+}
+$monitorSwitch = Find-ById $generalRoot 'GeneralMonitorBattery'
+Check 'the panel carries the battery monitoring switch' ($null -ne $monitorSwitch) ''
+if ($null -ne $monitorSwitch) {
+    $savedMonitor = [bool](Read-Settings $generalWindow).MonitorOnBattery
+    Check 'the battery monitoring switch reflects the saved preference' ($monitorSwitch.IsChecked -eq $savedMonitor) ("checked=" + $monitorSwitch.IsChecked + " saved=" + $savedMonitor)
 }
 $batterySwitch = Find-ById $generalRoot 'GeneralBatteryAnimations'
 Check 'the panel carries the battery animation switch' ($null -ne $batterySwitch) ''
@@ -146,6 +152,7 @@ function Row-Centre($element) {
     return $top + ($element.ActualHeight / 2)
 }
 $autostartLabel = Find-ById $generalRoot 'GeneralAutostartLabel'
+$monitorLabel = Find-ById $generalRoot 'GeneralMonitorBatteryLabel'
 $batteryLabel = Find-ById $generalRoot 'GeneralBatteryAnimationsLabel'
 $policyLabel = Find-ById $generalRoot 'GeneralRenderPolicyLabel'
 $indicatorLabel = Find-ById $generalRoot 'GeneralIndicatorStyleLabel'
@@ -161,9 +168,9 @@ if ($null -ne $renderPolicy) {
 }
 Check 'the tertiary text meets the readable floor' ([QuadVitals.UI.Theme]::TextTertiary.R -ge 0x9A) ("r=" + [QuadVitals.UI.Theme]::TextTertiary.R)
 Check 'the faint text is reserved for ignored information' ([QuadVitals.UI.Theme]::TextFaint.R -eq 0x6E) ("r=" + [QuadVitals.UI.Theme]::TextFaint.R)
-$labelLengths = @($autostartLabel, $batteryLabel, $policyLabel, $indicatorLabel) | ForEach-Object { if ($null -eq $_) { -1 } else { $_.Text.Length } }
-Check 'every row label is four characters' (($labelLengths -join ',') -eq '4,4,4,4') ("lengths=" + ($labelLengths -join ','))
-$rowPairs = @(@($autostartLabel, $autoStart), @($batteryLabel, $batterySwitch), @($policyLabel, $renderPolicy), @($indicatorLabel, $indicatorStyle))
+$labelLengths = @($autostartLabel, $monitorLabel, $batteryLabel, $policyLabel, $indicatorLabel) | ForEach-Object { if ($null -eq $_) { -1 } else { $_.Text.Length } }
+Check 'every row label is four characters' (($labelLengths -join ',') -eq '4,4,4,4,4') ("lengths=" + ($labelLengths -join ','))
+$rowPairs = @(@($autostartLabel, $autoStart), @($monitorLabel, $monitorSwitch), @($batteryLabel, $batterySwitch), @($policyLabel, $renderPolicy), @($indicatorLabel, $indicatorStyle))
 $oneLine = $true
 foreach ($pair in $rowPairs) {
     $c1 = Row-Centre $pair[0]
@@ -175,10 +182,12 @@ $yStart = Row-Centre $groupStart
 $yPerf = Row-Centre $groupPerf
 $yBattery = Row-Centre $batteryLabel
 $yAuto = Row-Centre $autostartLabel
+$yMonitor = Row-Centre $monitorLabel
 $yPolicy = Row-Centre $policyLabel
 $yIndicator = Row-Centre $indicatorLabel
 $yAppearance = Row-Centre $groupAppearance
 Check 'the battery row sits under the performance group' (($null -ne $yStart) -and ($null -ne $yPerf) -and ($null -ne $yAuto) -and ($null -ne $yBattery) -and ($yAuto -gt $yStart) -and ($yBattery -gt $yPerf) -and ($yPerf -gt $yAuto)) ("start=$yStart auto=$yAuto perf=$yPerf battery=$yBattery")
+Check 'the battery monitoring row sits under autostart' (($null -ne $yMonitor) -and ($yMonitor -gt $yAuto) -and ($yMonitor -lt $yAppearance)) ("auto=$yAuto monitor=$yMonitor appearance=$yAppearance")
 Check 'the appearance group sits above the performance group' (($null -ne $yAppearance) -and ($null -ne $yPerf) -and ($yAppearance -lt $yPerf)) ("appearance=$yAppearance perf=$yPerf")
 Check 'the style row sits under the appearance group' (($null -ne $yIndicator) -and ($null -ne $yAppearance) -and ($null -ne $yBattery) -and ($yIndicator -gt $yAppearance) -and ($yIndicator -lt $yBattery)) ("appearance=$yAppearance indicator=$yIndicator battery=$yBattery")
 
@@ -186,18 +195,19 @@ function Left-Edge($element) {
     if ($null -eq $element) { return -999 }
     return $element.TranslatePoint((New-Object System.Windows.Point(0, 0)), $generalPanel).X
 }
-$labelXs = @((Left-Edge $autostartLabel), (Left-Edge $batteryLabel), (Left-Edge $policyLabel))
+$labelXs = @((Left-Edge $autostartLabel), (Left-Edge $monitorLabel), (Left-Edge $batteryLabel), (Left-Edge $policyLabel))
 $labelSpread = ($labelXs | Measure-Object -Minimum -Maximum)
 Check 'the row labels share one left edge' (($labelSpread.Maximum - $labelSpread.Minimum) -le 1) ("xs=" + ($labelXs -join ','))
 # Checkbox rows put the box first, so the two switches share one left edge and their labels start
 # after it; the dropdown row's label starts on the same vertical line as those labels.
-$checkXs = @((Left-Edge $autoStart), (Left-Edge $batterySwitch))
+$checkXs = @((Left-Edge $autoStart), (Left-Edge $monitorSwitch), (Left-Edge $batterySwitch))
 $checkSpread = ($checkXs | Measure-Object -Minimum -Maximum)
-Check 'the two checkboxes share one left edge' (($checkSpread.Maximum - $checkSpread.Minimum) -le 1) ("xs=" + ($checkXs -join ','))
-Check 'each checkbox sits left of its label' (($checkXs[0] -lt (Left-Edge $autostartLabel)) -and ($checkXs[1] -lt (Left-Edge $batteryLabel)) -and ((Left-Edge $autostartLabel) -eq (Left-Edge $policyLabel))) ("box=" + ($checkXs -join ',') + " labels=" + (Left-Edge $autostartLabel))
+Check 'the three checkboxes share one left edge' (($checkSpread.Maximum - $checkSpread.Minimum) -le 1) ("xs=" + ($checkXs -join ','))
+Check 'each checkbox sits left of its label' (($checkXs[0] -lt (Left-Edge $autostartLabel)) -and ($checkXs[1] -lt (Left-Edge $monitorLabel)) -and ($checkXs[2] -lt (Left-Edge $batteryLabel)) -and ((Left-Edge $autostartLabel) -eq (Left-Edge $policyLabel))) ("box=" + ($checkXs -join ',') + " labels=" + (Left-Edge $autostartLabel))
 $autoHint = Find-ById $generalRoot 'GeneralAutostartHint'
+$monitorHint = Find-ById $generalRoot 'GeneralMonitorBatteryHint'
 $batteryHint = Find-ById $generalRoot 'GeneralBatteryAnimationsHint'
-Check 'every checkbox row carries a short hint' (($null -ne $autoHint) -and ($null -ne $batteryHint) -and ($autoHint.Text.Length -gt 0) -and ($batteryHint.Text.Length -gt 0) -and ($autoHint.Text.Length -le 20) -and ($batteryHint.Text.Length -le 20)) ("auto=" + $(if ($null -eq $autoHint) { 'none' } else { $autoHint.Text }) + " battery=" + $(if ($null -eq $batteryHint) { 'none' } else { $batteryHint.Text }))
+Check 'every checkbox row carries a short hint' (($null -ne $autoHint) -and ($null -ne $monitorHint) -and ($null -ne $batteryHint) -and ($autoHint.Text.Length -gt 0) -and ($monitorHint.Text.Length -gt 0) -and ($batteryHint.Text.Length -gt 0) -and ($autoHint.Text.Length -le 20) -and ($monitorHint.Text.Length -le 20) -and ($batteryHint.Text.Length -le 20)) ("auto=" + $(if ($null -eq $autoHint) { 'none' } else { $autoHint.Text }) + " monitor=" + $(if ($null -eq $monitorHint) { 'none' } else { $monitorHint.Text }) + " battery=" + $(if ($null -eq $batteryHint) { 'none' } else { $batteryHint.Text }))
 Check 'the hint follows its label on the same line' (($null -ne $autoHint) -and ((Left-Edge $autoHint) -gt (Left-Edge $autostartLabel))) ''
 Check 'each group header carries a separating rule' ((($null -ne (Find-ById $generalRoot 'GeneralGroupStartRule')) -and ($null -ne (Find-ById $generalRoot 'GeneralGroupPerformanceRule')))) ''
 Check 'the group header is smaller and heavier than a row label' (($null -ne $groupStart) -and ($null -ne $autostartLabel) -and ($groupStart.FontSize -lt $autostartLabel.FontSize) -and ($groupStart.FontWeight -eq [System.Windows.FontWeights]::SemiBold)) ''
@@ -227,8 +237,9 @@ Check 'the panel has cancel and save buttons' (($null -ne $generalSave) -and ($n
 $lastRowBottom = (Row-Centre $policyLabel) + 17
 $buttonTop = $generalSave.TranslatePoint((New-Object System.Windows.Point(0, 0)), $generalPanel).Y
 Check 'the card keeps one row of room for later settings' (($buttonTop - $lastRowBottom) -ge 34) ("room=" + [math]::Round($buttonTop - $lastRowBottom, 1))
-if (($null -ne $generalSave) -and ($null -ne $autoStart) -and ($null -ne $batterySwitch) -and ($null -ne $renderPolicy) -and ($null -ne $indicatorStyle)) {
+if (($null -ne $generalSave) -and ($null -ne $autoStart) -and ($null -ne $monitorSwitch) -and ($null -ne $batterySwitch) -and ($null -ne $renderPolicy) -and ($null -ne $indicatorStyle)) {
     $before = [bool](Read-Settings $generalWindow).StartAgentWithWindows
+    $beforeMonitor = [bool](Read-Settings $generalWindow).MonitorOnBattery
     $beforeBattery = (Read-Settings $generalWindow).PauseAnimationsOnBattery -ne $false
     $beforePolicy = [string](Read-Settings $generalWindow).RenderPolicy
     $beforeStyle = [string](Read-Settings $generalWindow).IndicatorStyle
@@ -253,16 +264,19 @@ if (($null -ne $generalSave) -and ($null -ne $autoStart) -and ($null -ne $batter
     }
 try {
     $autoStart.IsChecked = -not $before
+    $monitorSwitch.IsChecked = -not $beforeMonitor
     $batterySwitch.IsChecked = -not $beforeBattery
     $renderPolicy.SelectedIndex = $targetIndex
     $indicatorStyle.SelectedIndex = $targetStyleIndex
     Pump 150
     Check 'toggling the switch alone changes nothing on disk' ([bool](Read-Settings $generalWindow).StartAgentWithWindows -eq $before) ''
+    Check 'toggling the monitor switch alone changes nothing on disk' ([bool](Read-Settings $generalWindow).MonitorOnBattery -eq $beforeMonitor) ''
     Check 'choosing a render policy alone changes nothing on disk' ([string](Read-Settings $generalWindow).RenderPolicy -eq $beforePolicy) ''
     Check 'choosing an indicator style alone changes nothing on disk' ([string](Read-Settings $generalWindow).IndicatorStyle -eq $beforeStyle) ''
     $generalSave.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Button]::ClickEvent)))
     Pump 200
     Check 'saving applies the draft' ([bool](Read-Settings $generalWindow).StartAgentWithWindows -eq (-not $before)) ''
+    Check 'saving applies the battery monitoring preference' ([bool](Read-Settings $generalWindow).MonitorOnBattery -eq (-not $beforeMonitor)) ''
     Check 'saving applies the battery preference' ((Read-Settings $generalWindow).PauseAnimationsOnBattery -eq (-not $beforeBattery)) ''
     Check 'saving applies the render policy' ([string](Read-Settings $generalWindow).RenderPolicy -eq $targetPolicy) ("got=" + (Read-Settings $generalWindow).RenderPolicy + " want=" + $targetPolicy + " idx=" + $renderPolicy.SelectedIndex)
     Check 'saving applies the indicator style' ([string](Read-Settings $generalWindow).IndicatorStyle -eq $targetStyle) ("got=" + (Read-Settings $generalWindow).IndicatorStyle + " want=" + $targetStyle)
@@ -283,6 +297,7 @@ try {
         Pump 50
     }
     $restore.StartAgentWithWindows = $before
+    $restore.MonitorOnBattery = $beforeMonitor
     $restore.PauseAnimationsOnBattery = $beforeBattery
     $restore.RenderPolicy = $beforePolicy
     # 进度样式也被这次保存改过：先还原到内存对象上再写盘。

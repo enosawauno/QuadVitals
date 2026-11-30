@@ -17,7 +17,7 @@ namespace QuadVitals.Settings
     {
         public const double DialogWidth = 613;
         /// <summary>面板高度：当前三行只占一半，余下留给后加的设置项。</summary>
-        public const double DialogHeight = 417;
+        public const double DialogHeight = 455;
         /// <summary>面板内边距；行宽与按钮位置都从这里算。</summary>
         public const double PanelPadding = 24;
         /// <summary>行左侧标签列宽：四个字 + 余量，保证各行控件从同一条竖线起。</summary>
@@ -103,6 +103,14 @@ namespace QuadVitals.Settings
             AutomationProperties.SetName(autostart, "开机自启");
             body.Children.Add(CheckRow("开机自启", autostart, "登录系统后自动启动传感器", "GeneralAutostartLabel", "GeneralAutostartHint"));
 
+            CheckBox monitor = new DarkCheckBox
+            {
+                IsChecked = settings.MonitorOnBattery
+            };
+            AutomationProperties.SetAutomationId(monitor, "GeneralMonitorBattery");
+            AutomationProperties.SetName(monitor, "电池监控");
+            body.Children.Add(CheckRow("电池监控", monitor, "重启传感器后生效", "GeneralMonitorBatteryLabel", "GeneralMonitorBatteryHint"));
+
             // 外观设置放在性能设置上方：它只改指示器画法，不改变采样或渲染时机。
             body.Children.Add(GroupHeader("外观设置", "GeneralGroupAppearance", true));
 
@@ -175,7 +183,7 @@ namespace QuadVitals.Settings
 
             FlatButton save = new FlatButton("保存", true);
             AutomationProperties.SetAutomationId(save, "GeneralSave");
-            save.Click += (sender, e) => SavePanel(autostart, battery, renderPolicy, indicatorStyle);
+            save.Click += (sender, e) => SavePanel(autostart, monitor, battery, renderPolicy, indicatorStyle);
             buttons.Children.Add(save);
             Grid.SetRow(buttons, 2);
             grid.Children.Add(buttons);
@@ -305,10 +313,11 @@ namespace QuadVitals.Settings
         }
 
         /// <summary>把面板里的草稿写回最新设置（别处可能已经改过网卡/刷新等字段）。</summary>
-        private void SavePanel(CheckBox autostart, CheckBox battery, DarkComboBox renderPolicy, DarkComboBox indicatorStyle)
+        private void SavePanel(CheckBox autostart, CheckBox monitor, CheckBox battery, DarkComboBox renderPolicy, DarkComboBox indicatorStyle)
         {
             AppSettings latest = _window.CurrentSettings.Clone();
             bool wantedAutostart = autostart.IsChecked == true;
+            bool wantedMonitor = monitor.IsChecked == true;
             bool wantedBatteryPause = battery.IsChecked == true;
             string wantedPolicy = RenderPolicyKeyAt(renderPolicy.SelectedIndex);
             int styleIndex = indicatorStyle.SelectedIndex;
@@ -317,10 +326,12 @@ namespace QuadVitals.Settings
                 : AppSettings.IndicatorSegments;
             _window.CloseOverlay();
             if (latest.StartAgentWithWindows == wantedAutostart &&
+                latest.MonitorOnBattery == wantedMonitor &&
                 latest.PauseAnimationsOnBattery == wantedBatteryPause &&
                 string.Equals(latest.RenderPolicy, wantedPolicy, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(latest.IndicatorStyle, wantedStyle, StringComparison.OrdinalIgnoreCase)) return;
             latest.StartAgentWithWindows = wantedAutostart;
+            latest.MonitorOnBattery = wantedMonitor;
             latest.PauseAnimationsOnBattery = wantedBatteryPause;
             latest.RenderPolicy = wantedPolicy;
             latest.IndicatorStyle = wantedStyle;

@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Principal;
+using System.Text;
 using QuadVitals.Core;
 
 namespace QuadVitals.Settings
@@ -99,11 +102,41 @@ namespace QuadVitals.Settings
                 return "找不到传感器程序（QuadVitals.Agent.exe）：它应与设置程序同目录，或已安装到本机";
             }
 
-            string arguments = "/Create /TN \"" + TaskName + "\" /TR \"" + exe + " --quiet\"" +
-                               " /SC ONLOGON /RL HIGHEST /F";
+            bool monitorOnBattery = false;
             try
             {
-                ProcessStartInfo info = new ProcessStartInfo("schtasks.exe", arguments)
+                List<string> warnings;
+                QuadVitals.Core.Settings current = QuadVitals.Core.Settings.Load(
+                    QuadVitals.Core.Settings.DefaultPath, out warnings);
+                if (current != null) monitorOnBattery = current.MonitorOnBattery;
+            }
+            catch (Exception)
+            {
+                // A missing or broken settings file keeps the Windows default (stop on battery).
+            }
+
+            string script = string.Join("\r\n", new string[]
+            {
+                "$ErrorActionPreference = 'Stop'",
+                "$action = New-ScheduledTaskAction -Execute " + PsQuote(exe) + " -Argument '--quiet'",
+                "$principal = New-ScheduledTaskPrincipal -UserId " + PsQuote(WindowsIdentity.GetCurrent().Name) +
+                    " -LogonType Interactive -RunLevel Highest",
+                "$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew",
+                "$settings.DisallowStartIfOnBatteries = $" + (monitorOnBattery ? "false" : "true"),
+                "$settings.StopIfGoingOnBatteries = $" + (monitorOnBattery ? "false" : "true"),
+                "$settings.ExecutionTimeLimit = 'PT0S'",
+                "Register-ScheduledTask -TaskName " + PsQuote(TaskName) +
+                    " -Action $action -Principal $principal -Settings $settings -Force | Out-Null",
+                string.Empty
+            });
+
+            string scriptPath = Path.Combine(Path.GetTempPath(),
+                "QuadVitals-Task-" + Guid.NewGuid().ToString("N") + ".ps1");
+            try
+            {
+                File.WriteAllText(scriptPath, script, new UTF8Encoding(true));
+                ProcessStartInfo info = new ProcessStartInfo("powershell.exe",
+                    "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath + "\"")
                 {
                     UseShellExecute = true,
                     Verb = "runas",
@@ -112,15 +145,15 @@ namespace QuadVitals.Settings
                 };
                 using (Process process = Process.Start(info))
                 {
-                    if (process == null) return AgentDiagnostics.TaskRepairFailed("schtasks 无法启动");
+                    if (process == null) return AgentDiagnostics.TaskRepairFailed("无法启动任务修复脚本");
                     if (!process.WaitForExit(20000))
                     {
                         try { process.Kill(); } catch (Exception) { }
-                        return AgentDiagnostics.TaskRepairFailed("schtasks 超时");
+                        return AgentDiagnostics.TaskRepairFailed("任务修复超时");
                     }
                     if (process.ExitCode != 0)
                     {
-                        return AgentDiagnostics.TaskRepairFailed("schtasks 退出码 " + process.ExitCode);
+                        return AgentDiagnostics.TaskRepairFailed("任务修复退出码 " + process.ExitCode);
                     }
                     return null;
                 }
@@ -137,6 +170,15 @@ namespace QuadVitals.Settings
             {
                 return AgentDiagnostics.TaskRepairFailed(ex.Message);
             }
+            finally
+            {
+                try { if (File.Exists(scriptPath)) File.Delete(scriptPath); } catch (Exception) { }
+            }
+        }
+
+        private static string PsQuote(string value)
+        {
+            return "'" + (value ?? string.Empty).Replace("'", "''") + "'";
         }
 
         /// <summary>

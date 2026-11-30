@@ -237,11 +237,13 @@ if ($driverRebootRequired) { Write-Host 'QV-PAWNIO-REBOOT: Windows restart requi
 # The dashboard's "start with Windows" checkbox writes a preference; honour it here so the
 # checkbox is not a dead setting. -Task/-NoTask override the file.
 $wantTask = $false
+$monitorOnBattery = $false
 $settingsPath = Join-Path $env:APPDATA 'QuadVitals\settings.json'
 if (Test-Path -LiteralPath $settingsPath) {
     try {
         $preference = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
         $wantTask = [bool]$preference.startAgentWithWindows
+        $monitorOnBattery = [bool]$preference.monitorOnBattery
     } catch {
         Write-Host '  settings.json could not be parsed; task preference ignored' -ForegroundColor Yellow
     }
@@ -259,8 +261,9 @@ if ($NoTask) {
     # Cancelling the UAC prompt must not abort the install: the files and the band registration are
     # already in place, and the only thing missing is autostart. Report it and carry on.
     try {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-agent-task.ps1') `
-            -AgentExe (Join-Path $InstallDir 'QuadVitals.Agent.exe')
+        $taskArgs = @('-AgentExe', (Join-Path $InstallDir 'QuadVitals.Agent.exe'))
+        if ($monitorOnBattery) { $taskArgs += '-MonitorOnBattery' }
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-agent-task.ps1') @taskArgs
         if ($LASTEXITCODE -ne 0) { throw "install-agent-task.ps1 exit code $LASTEXITCODE" }
     } catch {
         Write-Host ''

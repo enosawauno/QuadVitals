@@ -362,6 +362,8 @@ $cleanupSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'src\QuadV
 $progressSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'src\QuadVitals.Setup\SetupWindow.Progress.cs')
 $uninstallSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\uninstall.ps1')
 $installSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\install.ps1')
+$installTaskSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\install-agent-task.ps1')
+$agentLauncherSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'src\QuadVitals.Settings\AgentLauncher.cs')
 $legacySource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\legacy-agent-service.ps1')
 $makeReleaseSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\make-release.ps1')
 $buildInstallerSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\build-installer.ps1')
@@ -378,6 +380,9 @@ Check 'the upgrade removes the old driver service' ($installSource.Contains('Rem
 Check 'the uninstaller removes the old driver service' ($uninstallSource.Contains('Remove-LegacyAgentServices')) ''
 Check 'the cleanup targets an exact service name and checks the image path' (($legacySource.Contains('R0QuadVitals_Agent')) -and ($legacySource.Contains('ImagePath')) -and ($legacySource.Contains('QuadVitals'))) ''
 Check 'the installer payload carries the cleanup script' (($makeReleaseSource.Contains('legacy-agent-service.ps1')) -and ($buildInstallerSource.Contains('legacy-agent-service.ps1'))) ''
+Check 'the logon task honours the battery preference' (($installTaskSource.Contains('MonitorOnBattery')) -and ($installTaskSource.Contains('DisallowStartIfOnBatteries')) -and ($installTaskSource.Contains('StopIfGoingOnBatteries'))) ''
+Check 'the installer passes the battery preference' (($installSource.Contains('monitorOnBattery')) -and ($installSource.Contains('-MonitorOnBattery'))) ''
+Check 'the dashboard repair path rebuilds the task with the preference' (($agentLauncherSource.Contains('MonitorOnBattery')) -and ($agentLauncherSource.Contains('Register-ScheduledTask'))) ''
 
 $win.Close()
 $win2.Close()
