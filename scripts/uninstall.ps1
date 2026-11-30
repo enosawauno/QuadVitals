@@ -77,6 +77,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "QuadVitals is still running (QV-STOP-FAILED above); close it, then run the uninstaller again"
 }
 
+# ---------------------------------------------------------------- legacy driver service ----
+# The service is not part of this build; removing it keeps an uninstall from leaving a dead
+# registration behind.
+. (Join-Path $PSScriptRoot 'legacy-agent-service.ps1')
+Remove-LegacyAgentServices
+
 $taskExists = $false
 & schtasks.exe /Query /TN $TaskName *> $null
 if ($LASTEXITCODE -eq 0) { $taskExists = $true }

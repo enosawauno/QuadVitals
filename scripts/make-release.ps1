@@ -93,6 +93,7 @@ $scripts = @(
     'stop-agent.ps1',
     'stop-quadvitals.ps1',
     'sensor-runtime.ps1',
+    'legacy-agent-service.ps1',
     'TrayDeskBandApi.cs'
 )
 

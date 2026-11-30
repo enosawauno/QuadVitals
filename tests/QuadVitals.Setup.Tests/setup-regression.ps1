@@ -360,11 +360,19 @@ $programSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'src\QuadV
 $coreSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'src\QuadVitals.Setup\InstallerCore.cs')
 $progressSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'src\QuadVitals.Setup\SetupWindow.Progress.cs')
 $uninstallSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\uninstall.ps1')
+$installSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\install.ps1')
+$legacySource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\legacy-agent-service.ps1')
+$makeReleaseSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\make-release.ps1')
+$buildInstallerSource = Get-Content -Encoding UTF8 -Raw (Join-Path $repoRoot 'scripts\build-installer.ps1')
 Check 'the installed uninstaller hands off to a temp copy' ($programSource.Contains('RelaunchFromTemp')) ''
 Check 'the handed-off copy cannot hand off again' ($programSource.Contains('--relocated')) ''
 Check 'the uninstaller restarts the shell before deleting' ($coreSource.Contains('RestartShellForUninstall')) ''
 Check 'a locked leftover is queued for the next restart' ($uninstallSource.Contains('Schedule-DeleteAtReboot')) ''
 Check 'a custom install folder is the uninstall target' ($progressSource.Contains('InstallerCore.InstalledDir')) ''
+Check 'the upgrade removes the old driver service' ($installSource.Contains('Remove-LegacyAgentServices')) ''
+Check 'the uninstaller removes the old driver service' ($uninstallSource.Contains('Remove-LegacyAgentServices')) ''
+Check 'the cleanup targets an exact service name and checks the image path' (($legacySource.Contains('R0QuadVitals_Agent')) -and ($legacySource.Contains('ImagePath')) -and ($legacySource.Contains('QuadVitals'))) ''
+Check 'the installer payload carries the cleanup script' (($makeReleaseSource.Contains('legacy-agent-service.ps1')) -and ($buildInstallerSource.Contains('legacy-agent-service.ps1'))) ''
 
 $win.Close()
 $win2.Close()

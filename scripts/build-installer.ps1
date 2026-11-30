@@ -69,7 +69,7 @@ Write-Host ("  payload: {0} ({1:N0} B)" -f $zip, (Get-Item -LiteralPath $zip).Le
 # how the two Explorer taskbar dialogs survived four rounds of fixes.
 Step 'verify payload scripts match this tree'
 $payloadCheck = Join-Path $root ('build\tmp\payload-check-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
-$packaged = @('install.ps1','uninstall.ps1','install-deskband.ps1','uninstall-deskband.ps1','install-agent-task.ps1','uninstall-agent-task.ps1','stop-agent.ps1','stop-quadvitals.ps1','sensor-runtime.ps1','TrayDeskBandApi.cs')
+$packaged = @('install.ps1','uninstall.ps1','install-deskband.ps1','uninstall-deskband.ps1','install-agent-task.ps1','uninstall-agent-task.ps1','stop-agent.ps1','stop-quadvitals.ps1','sensor-runtime.ps1','legacy-agent-service.ps1','TrayDeskBandApi.cs')
 $drift = @()
 try {
     Expand-Archive -LiteralPath $zip -DestinationPath $payloadCheck -Force

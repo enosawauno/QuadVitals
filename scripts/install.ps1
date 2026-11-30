@@ -102,6 +102,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "QuadVitals is still running (QV-STOP-FAILED above); close it, then run the installer again"
 }
 
+# ---------------------------------------------------------------- legacy driver service ----
+# An upgrade from the WinRing0 chain leaves a kernel service behind. Deleting it here stops the
+# service manager from retrying a driver this build no longer uses.
+. (Join-Path $PSScriptRoot 'legacy-agent-service.ps1')
+Remove-LegacyAgentServices
+
 # ---------------------------------------------------------------- install dir ----
 Step "install to $InstallDir"
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
