@@ -20,9 +20,10 @@ BEGIN
             VALUE "FileVersion", QV_VERSION_STRING
             VALUE "InternalName", "QuadVitalsDeskBand"
             VALUE "OriginalFilename", "QuadVitalsDeskBand.dll"
+            VALUE "CompanyName", "ENOSAWA"
             VALUE "ProductName", "QuadVitals"
             VALUE "ProductVersion", QV_VERSION_STRING
-            VALUE "LegalCopyright", "PolyForm Noncommercial License 1.0.0"
+            VALUE "LegalCopyright", "Copyright (c) 2026 ENOSAWA. PolyForm Noncommercial License 1.0.0"
             VALUE "Comments", "Native COM deskband hosted by Explorer"
         END
     END

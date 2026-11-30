@@ -61,6 +61,26 @@ try {
         Write-Host '[verify] native compile skipped (-SkipNative)' -ForegroundColor Yellow
     }
 
+    # Release identity: every shipped binary must carry Company/Product/Description/Copyright.
+    $metadataArgs = @('-CorePath', 'build\out\core\QuadVitals.Core.dll')
+    if ($SkipAgent) {
+        $metadataArgs += '-SkipAgent'
+    } else {
+        $metadataArgs += @('-AgentPath', 'build\tmp\agent-check\QuadVitals.Agent.exe')
+    }
+    if ($SkipUi) {
+        $metadataArgs += '-SkipUi'
+    } else {
+        $metadataArgs += @('-UiPath', 'build\tmp\ui-check\QuadVitals.UI.dll')
+        $metadataArgs += @('-SettingsPath', 'build\tmp\ui-check\QuadVitals.Settings.exe')
+    }
+    if ($SkipNative) {
+        $metadataArgs += '-SkipNative'
+    } else {
+        $metadataArgs += @('-DeskBandPath', ("build\out\deskband\{0}.dll" -f $gateBandName))
+    }
+    [void](Invoke-Step 'build metadata (Company/Product/Description/Copyright)' 'scripts\check-build-metadata.ps1' $metadataArgs)
+
     if (-not $SkipProbe) {
         [void](Invoke-Step 'off-screen DPI render probe' 'scripts\probe-deskband-render.ps1' @())
     } else {
