@@ -121,53 +121,57 @@ namespace QuadVitals.Settings
         {
             try
             {
-                string destination = UpdateInstaller.InstallerPath(manifest);
-                string url;
-                try
-                {
-                    url = UpdateFeed.InstallerUrl(UpdateFeed.BaseUrl(), manifest.SetupName);
-                }
-                catch (ArgumentException)
-                {
-                    Report(new UpdateFlowState(UpdatePhase.Failed, "更新清单里的安装包名不可用。", true));
-                    return;
-                }
+                // Old builds downloaded under LocalAppData; the secure path is ProgramData.
+                UpdateStore.CleanLegacyLocalUpdates();
 
                 Report(new UpdateFlowState(UpdatePhase.Downloading,
                     "正在下载 " + manifest.Version + "…") { Manifest = manifest });
 
-                UpdateDownloadResult download = UpdateDownloader.Download(
-                    new HttpUpdateTransport(), url, destination,
-                    progress => Report(new UpdateFlowState(UpdatePhase.Downloading, string.Empty)
-                    {
-                        Manifest = manifest,
-                        Progress = progress
-                    }),
-                    () => _cancelRequested || (_cancelled != null && _cancelled()),
-                    null);
-
-                if (download.Cancelled)
-                {
-                    Report(new UpdateFlowState(UpdatePhase.Cancelled, "已取消更新"));
-                    return;
-                }
-                if (!download.Ok)
+                UpdateAgentClient client;
+                string connectError;
+                if (!UpdateAgentClient.TryConnect(5000, out client, out connectError))
                 {
                     Report(new UpdateFlowState(UpdatePhase.Failed,
-                        "下载失败：" + DescribeDownloadFailure(download.Error), true));
+                        "传感器没有运行，无法下载更新。请先在传感器面板启动传感器后重试。", true));
+                    return;
+                }
+
+                string downloadedPath;
+                string downloadError;
+                bool ok;
+                using (client)
+                {
+                    ok = client.RequestDownload(manifest.Version,
+                        progress => Report(new UpdateFlowState(UpdatePhase.Downloading, string.Empty)
+                        {
+                            Manifest = manifest,
+                            Progress = progress
+                        }),
+                        () => _cancelRequested || (_cancelled != null && _cancelled()),
+                        out downloadedPath, out downloadError);
+                }
+
+                if (!ok)
+                {
+                    if (downloadError == "cancelled")
+                    {
+                        Report(new UpdateFlowState(UpdatePhase.Cancelled, "已取消更新"));
+                        return;
+                    }
+                    Report(new UpdateFlowState(UpdatePhase.Failed,
+                        "下载失败：" + DescribeAgentFailure(downloadError), true));
                     return;
                 }
 
                 Report(new UpdateFlowState(UpdatePhase.Verifying, "正在校验安装包…"));
 
                 string verifyError;
-                using (VerifiedInstaller installer = UpdateInstaller.OpenVerified(manifest, destination, out verifyError))
+                using (VerifiedInstaller installer = UpdateInstaller.OpenVerified(manifest, downloadedPath, out verifyError))
                 {
                     if (installer == null)
                     {
-                        DeleteQuietly(destination);
                         Report(new UpdateFlowState(UpdatePhase.Failed,
-                            "安装包校验未通过（" + DescribeVerifyFailure(verifyError) + "），文件已删除。", true));
+                            "安装包校验未通过（" + DescribeVerifyFailure(verifyError) + "）。", true));
                         return;
                     }
 
@@ -191,6 +195,19 @@ namespace QuadVitals.Settings
             {
                 Interlocked.Exchange(ref _running, 0);
             }
+        }
+
+        private static string DescribeAgentFailure(string error)
+        {
+            if (string.IsNullOrEmpty(error)) return "传感器返回了空错误";
+            if (error.StartsWith("agent-unavailable", StringComparison.Ordinal)) return "传感器没有运行";
+            if (error.StartsWith("not-available", StringComparison.Ordinal)) return "更新源没有可用版本";
+            if (error.StartsWith("version-changed", StringComparison.Ordinal)) return "更新源已变化，请重新检查";
+            if (error.StartsWith("download-failed", StringComparison.Ordinal)) return "下载中断";
+            if (error.StartsWith("verify-failed", StringComparison.Ordinal)) return "安装包校验未通过";
+            if (error.StartsWith("store-failed", StringComparison.Ordinal)) return "无法写入更新目录";
+            if (error.StartsWith("bad-request", StringComparison.Ordinal)) return "更新请求无效";
+            return error;
         }
 
         private void Report(UpdateFlowState state)

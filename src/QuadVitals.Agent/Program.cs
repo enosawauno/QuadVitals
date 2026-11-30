@@ -137,6 +137,14 @@ namespace QuadVitals.Agent
             {
                 runtime.Start();
 
+                // The dashboard cannot write ProgramData, so the elevated agent owns the update
+                // download. A failure here must not take the tray down; the dashboard reports
+                // "传感器没有运行" when the pipe is absent.
+                UpdateServer updateServer = null;
+                try { updateServer = UpdateServer.Start(); }
+                catch (Exception ex) { new TemperatureLog().Report("更新下载通道启动失败: " + ex.GetType().Name); }
+
+                using (updateServer)
                 using (TrayHost tray = new TrayHost(runtime, settings, null))
                 {
                     quitAgent = tray.Quit;

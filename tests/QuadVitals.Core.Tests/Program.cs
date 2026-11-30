@@ -87,6 +87,7 @@ namespace QuadVitals.Core.Tests
             Suite("Update 安装包哈希", UpdateHashingBehaviour);
             Suite("Update 下载", UpdateDownloadBehaviour);
             Suite("Update 安装器", UpdateInstallerBehaviour);
+            Suite("Update agent 协议", UpdateAgentProtocolBehaviour);
             Suite("Update 自动检查节流", UpdateCheckCacheBehaviour);
             Suite("CpuSku 型号归一化", CpuSpecKeyBehaviour);
             Suite("CpuSpec 规格表解析", CpuSpecTableParseBehaviour);

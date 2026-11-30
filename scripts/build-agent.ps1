@@ -42,6 +42,7 @@ $iconArg = if (Test-Path -LiteralPath $icon) { '/win32icon:' + $icon } else { $n
 & $csc /nologo /target:winexe /langversion:7.3 /codepage:65001 /platform:x64 /optimize+ /debug- `
     /out:"$exe" `
     /r:"$coreDll" `
+    /r:System.Core.dll `
     /r:System.Net.NetworkInformation.dll `
     /r:System.Windows.Forms.dll `
     /r:System.Drawing.dll `

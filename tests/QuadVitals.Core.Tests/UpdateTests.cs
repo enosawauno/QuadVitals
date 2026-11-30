@@ -303,6 +303,45 @@ namespace QuadVitals.Core.Tests
             }
         }
 
+        private static void UpdateAgentProtocolBehaviour()
+        {
+            string version;
+            True(UpdateAgentProtocol.TryParseRequest("download 1.2.3", out version), "下载请求可解析");
+            Equal("1.2.3", version, "版本原样带出");
+            True(!UpdateAgentProtocol.TryParseRequest("download 1.2", out version), "两段版本被拒绝");
+            True(!UpdateAgentProtocol.TryParseRequest("url https://example.com/x.exe", out version), "URL 请求被拒绝");
+
+            string progressLine = UpdateAgentProtocol.FormatProgress(new UpdateProgress
+            {
+                Received = 10,
+                Total = 100,
+                BytesPerSecond = 25.0
+            });
+            long received;
+            long total;
+            double rate;
+            True(UpdateAgentProtocol.TryParseProgress(progressLine, out received, out total, out rate), "进度行可往返");
+            Equal(10L, received, "已接收字节");
+            Equal(100L, total, "总字节");
+            True(rate > 24.9 && rate < 25.1, "速率解析");
+
+            string path = @"C:\ProgramData\QuadVitals\updates\QuadVitals-Setup-9.9.9.exe";
+            string parsedPath;
+            True(UpdateAgentProtocol.TryParseDone(UpdateAgentProtocol.FormatDone(path), out parsedPath), "完成行可往返");
+            Equal(path, parsedPath, "路径原样带出");
+
+            string code;
+            string message;
+            True(UpdateAgentProtocol.TryParseError(
+                UpdateAgentProtocol.FormatError("verify-failed", "hash mismatch"), out code, out message), "错误行可往返");
+            Equal("verify-failed", code, "错误码");
+            Equal("hash mismatch", message, "错误正文");
+
+            True(UpdateStore.ProgramDataUpdatesDirectory().EndsWith(
+                "QuadVitals\\updates", StringComparison.OrdinalIgnoreCase), "更新目录在 ProgramData");
+            True(UpdateStore.PipeName().StartsWith("QuadVitals.Update.", StringComparison.Ordinal), "管道名带用户身份");
+        }
+
         private static void UpdateCheckCacheBehaviour()
         {
             string directory = NewTempDirectory();
