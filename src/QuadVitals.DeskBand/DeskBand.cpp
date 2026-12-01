@@ -1,7 +1,9 @@
 // QuadVitals taskbar DeskBand (native C++ COM, design).
 //
 // Thin by design: it only reads settings.json and the shared-memory snapshot
-// and draws. No sensor access, no network, no blocking calls, and every entry point is guarded.
+// and draws. No sensor access, no network, no blocking calls; entry points null-check their
+// inputs. It runs inside explorer, so a fault here takes the taskbar with it: there is no
+// exception guard on the callbacks yet, and the settings parser is fed from a user-writable file.
 //
 // Layout comes from settings.json and the drawing vocabulary from the XMeters mould
 // measured in S3. Width is recomputed from the element list, so ptMinSize.x always
