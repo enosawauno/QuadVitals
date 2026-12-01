@@ -1217,6 +1217,8 @@ if ($null -ne $navGlider) {
     $navBrush = $navGlider.Background
     Check 'the nav pill is a translucent white sheet' (($navBrush -is [System.Windows.Media.SolidColorBrush]) -and ($navBrush.Color.A -ge 0x20) -and ($navBrush.Color.A -le 0x40) -and ($navBrush.Color.R -eq 255) -and ($navBrush.Color.G -eq 255) -and ($navBrush.Color.B -eq 255)) ("brush=" + $navBrush.Color)
     Check 'the nav pill keeps the fops border and radius' (([double]$navGlider.BorderThickness.Left -eq 1) -and ([double]$navGlider.CornerRadius.TopLeft -eq 10)) ("border=" + $navGlider.BorderThickness.Left + " radius=" + $navGlider.CornerRadius.TopLeft)
+    # 内层再加一条顶部高光会与外层描边形成两条平行亮线，方角矩形还会在圆角处伸出去（实测过）。
+    Check 'the nav pill draws a single border, not a second top highlight' ($null -eq $navGlider.Child) ("child=" + $navGlider.Child)
 }
 if ($null -ne $navGlider) {
     $navShift = $navGlider.RenderTransform

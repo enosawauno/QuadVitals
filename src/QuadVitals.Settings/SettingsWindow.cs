@@ -987,17 +987,10 @@ namespace QuadVitals.Settings
                 CornerRadius = new CornerRadius(10),
                 VerticalAlignment = VerticalAlignment.Top,
                 Background = BuildNavGliderBrush(),
-                // 一层 1 px 的白色描边 + 顶部更亮的一条细线：选中面像一块磨砂玻璃，
-                // 不与指标抢颜色，也不会因为 16% 的白而在深底上显得脏。
+                // 只保留一层 1 px 描边：选中面靠表面明度与描边读出来。内层再加一条顶部高光会与
+                // 描边形成两条平行亮线，而它是方角矩形，在圆角处会伸出弧线外，看上去像脏点。
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF)),
                 BorderThickness = new Thickness(1),
-                Child = new Border
-                {
-                    Height = 1,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(1, 1, 1, 0),
-                    Background = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF))
-                },
                 Effect = new System.Windows.Media.Effects.DropShadowEffect
                 {
                     Color = Color.FromRgb(0x00, 0x2D, 0x82),
