@@ -127,3 +127,5 @@ powershell -File scripts/verify.ps1
 ## 许可证
 
 与主仓库一致：PolyForm Noncommercial License 1.0.0，禁止商业用途。第三方组件许可见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
+
+本仓库**不是开源项目**（source-available, noncommercial）。本项目不做双许可，也不授权任何商业再分发；需要商业使用时，须另行取得书面授权。

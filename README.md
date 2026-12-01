@@ -4,6 +4,8 @@
 
 Windows 10 任务栏系统监控工具。源码公开（source-available），采用 PolyForm Noncommercial 许可，非 OSI 定义的开源许可。以原生 DeskBand 常驻任务栏，实时监测 CPU、内存、CPU/GPU 温度、磁盘 I/O 与网络上下行速率；配套 WPF 仪表盘提供显卡、磁盘、功耗、主板风扇监控、网络历史曲线、任务栏元素编排、诊断反馈及应用内更新。
 
+> **许可定位**：源码公开但**不是开源项目**（source-available, noncommercial）。个人学习、研究、修改与自用不收费；商业使用、商业再分发与商业集成需要另行取得书面授权。详见[许可证](#许可证)。
+
 当前版本 **1.2.0**。正式目标平台为 **Windows 10 x64**；Windows 11 的系统限制与支持范围见下文。
 
 ## 功能
@@ -93,6 +95,10 @@ QuadVitals 的任务栏条基于 **DeskBand**（COM 工具栏对象）实现，�
 ## 许可证
 
 QuadVitals 采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（source-available 许可，非 OSI 定义的开源许可）：源码公开，允许个人学习、研究与修改，**禁止任何商业用途**；商业授权需另行取得。中文要点见 [LICENSE.zh.md](LICENSE.zh.md)。
+
+`SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0`
+
+**这不是开源许可**：转载、引用或以本项目名义分发时，不得称其为开源项目，也不得去掉本许可与商用限制。若需要商业使用，请先取得书面授权。
 
 随附第三方组件及许可见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)：
 
