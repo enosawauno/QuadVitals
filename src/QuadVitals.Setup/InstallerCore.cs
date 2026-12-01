@@ -73,15 +73,6 @@ namespace QuadVitals.Setup
         /// <summary>Raw output for the log pane. Raised from the worker thread.</summary>
         public Action<string> OnLog { get; set; }
 
-        public static string DefaultInstallDir
-        {
-            get
-            {
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                    "QuadVitals");
-            }
-        }
-
         /// <summary>
         /// Where the product was actually installed. The uninstall entry records it, so a custom
         /// folder is removed instead of the default one; a missing entry falls back to the default.
@@ -127,198 +118,7 @@ namespace QuadVitals.Setup
             }
         }
 
-        /// <summary>
-        /// The uninstaller cannot delete the folder it is running from, so the installed copy hands
-        /// the work to a temporary copy and exits. The copy runs the same uninstall code; the only
-        /// difference is that no file in the install folder is locked by the running exe.
-        /// </summary>
-        public static bool RelaunchFromTemp(string selfPath, string[] args, bool waitForExit, out int exitCode)
-        {
-            exitCode = 0;
-            try
-            {
-                string folder = Path.Combine(Path.GetTempPath(),
-                    "QuadVitals-Uninstall-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-                Directory.CreateDirectory(folder);
-                string target = Path.Combine(folder, UninstallExeName);
-                File.Copy(selfPath, target, true);
-
-                StringBuilder command = new StringBuilder("--uninstall --relocated");
-                if (args != null)
-                {
-                    foreach (string arg in args)
-                    {
-                        if (string.IsNullOrEmpty(arg)) continue;
-                        if (string.Equals(arg, "--uninstall", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(arg, "--relocated", StringComparison.OrdinalIgnoreCase)) continue;
-                        command.Append(' ');
-                        if (arg.IndexOf(' ') >= 0 || arg.IndexOf('\t') >= 0)
-                            command.Append('"').Append(arg.Replace("\"", string.Empty)).Append('"');
-                        else
-                            command.Append(arg);
-                    }
-                }
-
-                ProcessStartInfo info = new ProcessStartInfo(target, command.ToString())
-                {
-                    UseShellExecute = false,
-                    WorkingDirectory = folder
-                };
-                using (Process child = Process.Start(info))
-                {
-                    if (child == null) return false;
-                    if (!waitForExit) return true;
-                    child.WaitForExit();
-                    exitCode = child.ExitCode;
-                    return true;
-                }
-            }
-            catch (Exception)
-            {
-                // Copy or start failed: the caller falls back to running in place.
-                return false;
-            }
-        }
-
         public string SetupExeName { get { return UninstallExeName; } }
-
-        /// <summary>
-        /// Canonicalises a folder the user can type in. The value is spliced into an elevated command
-        /// line and deleted recursively on uninstall, so a drive root, a system folder, or a folder
-        /// that contains one is refused rather than escaped.
-        /// </summary>
-        public static string ValidateInstallDir(string path, out string error)
-        {
-            error = null;
-            string trimmed = (path ?? string.Empty).Trim().Trim('"');
-            if (trimmed.Length == 0)
-            {
-                error = "安装目录不能为空";
-                return null;
-            }
-            if (trimmed.IndexOfAny(new[] { '"', (char)13, (char)10, (char)9 }) >= 0)
-            {
-                error = "安装目录不能包含引号或换行";
-                return null;
-            }
-
-            string full;
-            try
-            {
-                full = Path.GetFullPath(trimmed);
-            }
-            catch (Exception)
-            {
-                error = "安装目录不是有效路径";
-                return null;
-            }
-
-            full = TrimSeparators(full);
-            if (full.Length <= 2 || Path.GetDirectoryName(full) == null)
-            {
-                error = "不能装在磁盘根目录";
-                return null;
-            }
-
-            foreach (string system in SystemFolders())
-            {
-                if (system.Length == 0) continue;
-                if (IsSameOrInside(full, system))
-                {
-                    error = "不能装在系统目录：" + system;
-                    return null;
-                }
-                if (IsSameOrInside(system, full))
-                {
-                    error = "这个目录里包含系统目录：" + system;
-                    return null;
-                }
-            }
-
-            foreach (string single in UserFolders())
-            {
-                if (single.Length == 0) continue;
-                if (string.Equals(full, single, StringComparison.OrdinalIgnoreCase))
-                {
-                    error = "不能用这个目录本身：" + single;
-                    return null;
-                }
-                if (IsSameOrInside(single, full))
-                {
-                    error = "这个目录里包含 " + single;
-                    return null;
-                }
-            }
-
-            return full;
-        }
-
-        /// <summary>
-        /// Uninstall deletes the folder recursively, so a valid path is not enough: it has to still
-        /// look like this product's install folder. Anything else is left for the user to remove.
-        /// </summary>
-        public static bool IsInstallFolder(string installDir)
-        {
-            if (string.IsNullOrEmpty(installDir) || !Directory.Exists(installDir)) return false;
-            string[] markers = { "QuadVitals.Agent.exe", "QuadVitals.UI.dll", "QuadVitals-Uninstall.exe" };
-            foreach (string marker in markers)
-            {
-                if (File.Exists(Path.Combine(installDir, marker))) return true;
-            }
-            return false;
-        }
-
-        private static string TrimSeparators(string path)
-        {
-            return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        }
-
-        private static string[] SystemFolders()
-        {
-            return new[]
-            {
-                TrimSeparators(Folder(Environment.SpecialFolder.Windows)),
-                TrimSeparators(Folder(Environment.SpecialFolder.ProgramFiles)),
-                TrimSeparators(Folder(Environment.SpecialFolder.ProgramFilesX86)),
-                TrimSeparators(Folder(Environment.SpecialFolder.CommonApplicationData))
-            };
-        }
-
-        /// <summary>
-        /// Folders whose contents belong to the user or the OS: refusing them by identity keeps the
-        /// default install path (a child of LocalApplicationData) valid.
-        /// </summary>
-        private static string[] UserFolders()
-        {
-            return new[]
-            {
-                TrimSeparators(Folder(Environment.SpecialFolder.UserProfile)),
-                TrimSeparators(Folder(Environment.SpecialFolder.Desktop)),
-                TrimSeparators(Folder(Environment.SpecialFolder.MyDocuments)),
-                TrimSeparators(Folder(Environment.SpecialFolder.LocalApplicationData)),
-                TrimSeparators(Folder(Environment.SpecialFolder.ApplicationData)),
-                TrimSeparators(Path.GetTempPath())
-            };
-        }
-
-        private static string Folder(Environment.SpecialFolder folder)
-        {
-            try
-            {
-                return Environment.GetFolderPath(folder) ?? string.Empty;
-            }
-            catch (Exception)
-            {
-                return string.Empty;
-            }
-        }
-
-        private static bool IsSameOrInside(string candidate, string parent)
-        {
-            if (string.IsNullOrEmpty(candidate) || string.IsNullOrEmpty(parent)) return false;
-            if (string.Equals(candidate, parent, StringComparison.OrdinalIgnoreCase)) return true;
-            return candidate.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-        }
 
         // ---- payload ------------------------------------------------------------------
 
@@ -742,6 +542,9 @@ namespace QuadVitals.Setup
             }
             TryDeleteLeftovers(installDir);
             ScheduleEmptyInstallDirCleanup(installDir);
+            // The uninstall script stops Explorer to release the band DLL, so the shell has to come back
+            // from this unelevated process - an elevated Explorer would hand the desktop an admin token.
+            EnsureShellRunning();
 
             return exitCode == 0
                 ? InstallResult.Success(null)
@@ -1182,7 +985,10 @@ namespace QuadVitals.Setup
             try
             {
                 if (!Directory.Exists(installDir)) return;
-                if (!IsInstallFolder(installDir)) return;
+                // A failed removal can leave only runtime DLLs and licences behind, so the folder no
+                // longer matches the install-folder markers. The path itself was validated before the
+                // uninstall started; refusing band-only leftovers is what left a copy of the product
+                // sitting in Program Files after an uninstall with the band loaded.
 
                 foreach (string file in Directory.GetFiles(installDir))
                 {
@@ -1242,25 +1048,6 @@ namespace QuadVitals.Setup
                 }
             }
             return !File.Exists(path);
-        }
-
-        /// <summary>True for the copy RelaunchFromTemp puts under %TEMP%.</summary>
-        internal static bool IsRelocatedCopy(string selfPath)
-        {
-            try
-            {
-                string dir = Path.GetDirectoryName(Path.GetFullPath(selfPath));
-                if (string.IsNullOrEmpty(dir)) return false;
-                string name = Path.GetFileName(dir);
-                if (string.IsNullOrEmpty(name) ||
-                    !name.StartsWith("QuadVitals-Uninstall-", StringComparison.OrdinalIgnoreCase)) return false;
-                string temp = TrimSeparators(Path.GetFullPath(Path.GetTempPath()));
-                return dir.StartsWith(temp + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
         }
 
         /// <summary>Adds one line to the log the progress and failure pages show.</summary>

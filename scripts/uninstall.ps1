@@ -1,8 +1,8 @@
 # QuadVitals uninstaller.
 #
-# Stops the agent/dashboard, removes the logon task (one UAC), unregisters the DeskBand and
-# deletes the install directory. User settings are KEPT by default - pass
-# -RemoveSettings to delete %APPDATA%\QuadVitals too.
+# Stops the agent/dashboard, removes the logon task, unregisters the DeskBand and deletes the
+# Program Files install folder. User settings are KEPT by default - pass -RemoveSettings to
+# delete %APPDATA%\QuadVitals too.
 #
 #   powershell -File scripts\uninstall.ps1
 #   powershell -File scripts\uninstall.ps1 -RemoveSettings
@@ -10,7 +10,7 @@
 #
 # ASCII only: PS 5.1 misreads BOM-less UTF-8 as GBK.
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'QuadVitals'),
+    [string]$InstallDir = (Join-Path $env:ProgramFiles 'QuadVitals'),
     [string]$TaskName = 'QuadVitals Agent',
     [switch]$KeepFiles,
     [switch]$RemoveSettings,
@@ -40,29 +40,33 @@ public static class QVUninstallNative {
 # Same owner as the installer: the elevated script ends processes, never the window (see the header of
 # stop-quadvitals.ps1). A survivor here would fail the file removal below anyway.
 # The install folder is a parameter and uninstall deletes it recursively, so a drive root, a system
-# folder or a folder that contains one is refused instead of escaped. A valid path is not enough
-# either: the folder has to still look like this product's install folder.
+# folder or a folder that contains one is refused instead of escaped. A child of Program Files is the
+# expected case; a folder under the user profile is refused. A valid path is not enough either: the
+# folder has to still look like this product's install folder.
 function Test-SafeInstallDir([string]$Dir) {
     if ([string]::IsNullOrWhiteSpace($Dir)) { return $false }
     $sep = [IO.Path]::DirectorySeparatorChar
     try { $full = [IO.Path]::GetFullPath($Dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar) } catch { return $false }
     if ($full.Length -le 2) { return $false }
 
-    $systemDirs = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)
-    foreach ($dir in $systemDirs) {
+    foreach ($dir in @($env:SystemRoot, $env:ProgramData)) {
         if ([string]::IsNullOrWhiteSpace($dir)) { continue }
         $dir = [IO.Path]::GetFullPath($dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar)
         if ($full -eq $dir -or $full.StartsWith($dir + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
         if ($dir.StartsWith($full + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
 
-    # Identity only: the default install folder is a child of LOCALAPPDATA, so being inside those is fine.
-    $userDirs = @($env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, [IO.Path]::GetTempPath())
-    foreach ($dir in $userDirs) {
+    foreach ($dir in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
         if ([string]::IsNullOrWhiteSpace($dir)) { continue }
         $dir = [IO.Path]::GetFullPath($dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar)
         if ($full -eq $dir) { return $false }
         if ($dir.StartsWith($full + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
+
+    foreach ($dir in @($env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, [IO.Path]::GetTempPath())) {
+        if ([string]::IsNullOrWhiteSpace($dir)) { continue }
+        $dir = [IO.Path]::GetFullPath($dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar)
+        if ($full -eq $dir -or $full.StartsWith($dir + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
 
     foreach ($marker in @('QuadVitals.Agent.exe', 'QuadVitals.UI.dll', 'QuadVitals-Uninstall.exe')) {
@@ -109,23 +113,75 @@ if ($KeepFiles) {
 } else {
     Step "remove $InstallDir"
     if (Test-Path -LiteralPath $InstallDir) {
+        # The band DLL is mapped by Explorer, so an elevated delete cannot touch it while the shell runs.
+        # Stop the shell here and leave starting it to the unelevated installer: an elevated process
+        # must never start Explorer. Without this the uninstall left 19 files in Program Files because
+        # the delete happens in an elevated script.
+        if (@(Get-Process -Name explorer -ErrorAction SilentlyContinue).Count -gt 0) {
+            Write-Host '  stopping Explorer to release the taskbar component'
+            Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Milliseconds 1500
+        }
         try {
             Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction Stop
             Write-Host '  removed'
         } catch {
-            # LibreHardwareMonitor keeps its kernel driver (<exe>.sys) loaded until reboot, and the
-            # taskbar DLL is held by Explorer. Queue whatever is left so it cannot stay forever.
             Write-Host "  could not remove everything: $($_.Exception.Message)" -ForegroundColor Yellow
-            $left = @(Get-ChildItem -LiteralPath $InstallDir -ErrorAction SilentlyContinue)
-            foreach ($item in $left) {
-                Schedule-DeleteAtReboot $item.FullName
-                Write-Host "    leftover: $($item.Name) (scheduled for the next restart)"
-            }
-            if (Test-Path -LiteralPath $InstallDir) { Schedule-DeleteAtReboot $InstallDir }
+        }
+        # A recursive delete can return without an exception and still leave locked files behind, so
+        # the folder is checked afterwards rather than trusting the call. Removing it at logon is not
+        # an option under Program Files (the user cannot delete there); the reboot queue runs as SYSTEM.
+        if (Test-Path -LiteralPath $InstallDir) {
+            $left = @(Get-ChildItem -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue |
+                      Sort-Object FullName -Descending)
+            foreach ($item in $left) { Schedule-DeleteAtReboot $item.FullName }
+            Schedule-DeleteAtReboot $InstallDir
+            Write-Host ("  still in use: {0} item(s) scheduled for the next restart" -f $left.Count) -ForegroundColor Yellow
             Write-Host '  restart Windows to finish the removal' -ForegroundColor Yellow
         }
     } else {
         Write-Host '  not present'
+    }
+}
+
+# ---------------------------------------------------------------- legacy layout ----
+# Builds up to 1.2.0 installed into %LOCALAPPDATA%. An upgrade removes that copy, but a failed or
+# skipped upgrade can leave it behind; it must not stay, because that folder is what made the
+# highest-privilege logon task a local privilege escalation.
+$legacyDir = Join-Path $env:LOCALAPPDATA 'QuadVitals'
+$legacyMarkers = @('QuadVitals.Agent.exe', 'QuadVitals.Core.dll', 'QuadVitals.UI.dll', 'QuadVitalsDeskBand.dll')
+$legacyLooksLikeOurs = $false
+foreach ($marker in $legacyMarkers) {
+    if (Test-Path -LiteralPath (Join-Path $legacyDir $marker)) { $legacyLooksLikeOurs = $true }
+}
+if (@(Get-ChildItem -LiteralPath $legacyDir -Filter 'QuadVitalsDeskBand-*.dll' -File -ErrorAction SilentlyContinue).Count -gt 0) {
+    $legacyLooksLikeOurs = $true
+}
+if ($legacyDir -ne $InstallDir -and (Test-Path -LiteralPath $legacyDir) -and $legacyLooksLikeOurs) {
+    Step "remove old per-user install $legacyDir"
+    Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $legacyDir) {
+        Get-ChildItem -LiteralPath $legacyDir -ErrorAction SilentlyContinue | ForEach-Object {
+            Schedule-DeleteAtReboot $_.FullName
+        }
+        Schedule-DeleteAtReboot $legacyDir
+        Write-Host '  still in use; scheduled for the next restart' -ForegroundColor Yellow
+    }
+}
+
+# ------------------------------------------------------------ uninstaller copies ----
+# The uninstaller runs from a copy under ProgramData; each run leaves its own folder behind. Clean
+# the ones that are not in use and queue the rest.
+$relocatedRoot = Join-Path $env:ProgramData 'QuadVitals\temp'
+if (Test-Path -LiteralPath $relocatedRoot) {
+    Get-ChildItem -LiteralPath $relocatedRoot -Directory -Filter 'QuadVitals-Uninstall-*' -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $_.FullName) {
+            Get-ChildItem -LiteralPath $_.FullName -File -ErrorAction SilentlyContinue | ForEach-Object {
+                Schedule-DeleteAtReboot $_.FullName
+            }
+            Schedule-DeleteAtReboot $_.FullName
+        }
     }
 }
 

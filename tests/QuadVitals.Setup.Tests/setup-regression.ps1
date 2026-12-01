@@ -283,13 +283,16 @@ function Try-Dir([string]$path) {
 Check 'an empty folder is refused' ((Try-Dir '').Path -eq $null) ''
 Check 'a drive root is refused' ((Try-Dir ($env:SystemDrive + '\')).Path -eq $null) ''
 Check 'a folder inside Windows is refused' ((Try-Dir (Join-Path $env:SystemRoot 'QuadVitals')).Path -eq $null) ''
-Check 'a folder inside Program Files is refused' ((Try-Dir (Join-Path $env:ProgramFiles 'QuadVitals')).Path -eq $null) ''
+Check 'the Program Files root is refused' ((Try-Dir $env:ProgramFiles).Path -eq $null) ''
+Check 'a folder inside Program Files is accepted' ((Try-Dir (Join-Path $env:ProgramFiles 'QuadVitals')).Path -ne $null) ''
+Check 'a folder under LocalApplicationData is refused' ((Try-Dir (Join-Path $env:LOCALAPPDATA 'QuadVitals')).Path -eq $null) ''
+Check 'a folder under the temp folder is refused' ((Try-Dir (Join-Path $env:TEMP 'QuadVitals')).Path -eq $null) ''
 Check 'the user profile itself is refused' ((Try-Dir $env:USERPROFILE).Path -eq $null) ''
 Check 'a folder that contains the user profile is refused' ((Try-Dir (Split-Path -Parent $env:USERPROFILE)).Path -eq $null) ''
 Check 'a path with a quote is refused' ((Try-Dir ('D:\Apps\Quad' + [char]0x22 + 'Vitals')).Path -eq $null) ''
-$good = Try-Dir (Join-Path $env:LOCALAPPDATA 'QuadVitals')
+$good = Try-Dir (Join-Path $env:ProgramFiles 'QuadVitals')
 Check 'the default install folder is accepted' ($good.Path -ne $null) "error=$($good.Error)"
-Check 'the accepted folder is normalised without a trailing separator' ((Try-Dir ((Join-Path $env:LOCALAPPDATA 'QuadVitals') + '\')).Path -notmatch '\\$') ''
+Check 'the accepted folder is normalised without a trailing separator' ((Try-Dir ((Join-Path $env:ProgramFiles 'QuadVitals') + '\')).Path -notmatch '\\$') ''
 $custom = Try-Dir ($env:SystemDrive + '\Apps\QuadVitals\')
 Check 'a custom folder is accepted and trimmed' (($custom.Path -ne $null) -and (-not $custom.Path.EndsWith('\'))) "path=$($custom.Path)"
 
@@ -314,24 +317,26 @@ Check 'the installed uninstaller is recognised by its folder' ([bool]$isInstalle
 Check 'a downloaded setup is not the installed copy' (-not [bool]$isInstalledCopy.Invoke($null, [object[]]@([string](Join-Path $env:TEMP 'QuadVitals-Setup-1.1.1.exe'), [string]$probeDir))) ''
 
 $isRelocated = $coreType.GetMethod('IsRelocatedCopy', [Reflection.BindingFlags]'NonPublic,Static')
-$relocatedDir = Join-Path $env:TEMP ('QuadVitals-Uninstall-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
-Check 'the temp copy is recognised as the relocation' ([bool]$isRelocated.Invoke($null, [object[]]@([string](Join-Path $relocatedDir 'QuadVitals-Uninstall.exe')))) ''
-Check 'an install-folder copy is not the temp copy' (-not [bool]$isRelocated.Invoke($null, [object[]]@([string](Join-Path $probeDir 'QuadVitals-Uninstall.exe')))) ''
+$relocatedRoot = Join-Path $env:ProgramData 'QuadVitals\temp'
+$relocatedDir = Join-Path $relocatedRoot ('QuadVitals-Uninstall-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+Check 'the relocated copy is recognised as the handoff' ([bool]$isRelocated.Invoke($null, [object[]]@([string](Join-Path $relocatedDir 'QuadVitals-Uninstall.exe')))) ''
+Check 'an install-folder copy is not the relocated copy' (-not [bool]$isRelocated.Invoke($null, [object[]]@([string](Join-Path $probeDir 'QuadVitals-Uninstall.exe')))) ''
+Check 'a temp-folder copy is no longer the handoff' (-not [bool]$isRelocated.Invoke($null, [object[]]@([string](Join-Path (Join-Path $env:TEMP 'QuadVitals-Uninstall-0123456789abcdef') 'QuadVitals-Uninstall.exe')))) ''
 
 # The handoff itself: copy, start, wait, and return the child's exit code. cmd.exe stands in for
 # the uninstaller, so the check never touches the real installation.
-$tempBefore = @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'QuadVitals-Uninstall-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+$tempBefore = @(Get-ChildItem -LiteralPath $relocatedRoot -Directory -Filter 'QuadVitals-Uninstall-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 try {
     $relaunch = $coreType.GetMethod('RelaunchFromTemp', [Reflection.BindingFlags]'Public,Static')
     $handoffArgs = [object[]]@([string](Join-Path $env:SystemRoot 'System32\cmd.exe'), [string[]]@(), [bool]$true, 0)
     $handed = $relaunch.Invoke($null, $handoffArgs)
-    $tempAfter = @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'QuadVitals-Uninstall-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $tempAfter = @(Get-ChildItem -LiteralPath $relocatedRoot -Directory -Filter 'QuadVitals-Uninstall-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     $created = @($tempAfter | Where-Object { $tempBefore -notcontains $_ })
-    Check 'the handoff copies the uninstaller into its own temp folder' ([bool]$handed -and ($created.Count -eq 1)) "created=$($created.Count)"
-    Check 'the temp copy keeps the uninstaller name' (($created.Count -eq 1) -and (Test-Path -LiteralPath (Join-Path $created[0] 'QuadVitals-Uninstall.exe'))) ''
+    Check 'the handoff copies the uninstaller into its own ProgramData folder' ([bool]$handed -and ($created.Count -eq 1)) "created=$($created.Count)"
+    Check 'the relocated copy keeps the uninstaller name' (($created.Count -eq 1) -and (Test-Path -LiteralPath (Join-Path $created[0] 'QuadVitals-Uninstall.exe'))) ''
 }
 finally {
-    $tempAfter = @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'QuadVitals-Uninstall-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $tempAfter = @(Get-ChildItem -LiteralPath $relocatedRoot -Directory -Filter 'QuadVitals-Uninstall-*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     foreach ($dir in @($tempAfter | Where-Object { $tempBefore -notcontains $_ })) {
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -353,6 +358,21 @@ try {
 }
 finally {
     Remove-Item -LiteralPath $uninstallProbe -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# A removal that hit a locked band DLL leaves only runtime DLLs behind. The folder no longer matches
+# the exe markers, and refusing it left a copy of the product in Program Files after an uninstall.
+$bandOnly = Join-Path $env:TEMP ('qv-bandonly-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $bandOnly -Force | Out-Null
+foreach ($name in 'QuadVitalsDeskBand.dll', 'System.Memory.dll', 'THIRD-PARTY-NOTICES.txt') {
+    New-Item -ItemType File -Path (Join-Path $bandOnly $name) -Force | Out-Null
+}
+try {
+    $deleteLeftovers.Invoke($core, [object[]]@([string]$bandOnly)) | Out-Null
+    Check 'band-only leftovers are cleaned up too' ((-not (Test-Path -LiteralPath $bandOnly)) -or (@(Get-ChildItem -LiteralPath $bandOnly -File -ErrorAction SilentlyContinue).Count -eq 0)) ''
+}
+finally {
+    Remove-Item -LiteralPath $bandOnly -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)

@@ -8,12 +8,15 @@
 #   powershell -File scripts\build-installer.ps1              # package (if needed) + compile
 #   powershell -File scripts\build-installer.ps1 -SkipPackage # reuse the existing zip
 #   powershell -File scripts\build-installer.ps1 -Build       # rebuild agent/ui/band first
+#   powershell -File scripts\build-installer.ps1 -SkipPackage -PayloadZip build\tmp\x.zip
+#   powershell -File scripts\build-installer.ps1 -PayloadZip <zip> -OutDir build\tmp\pkg
 #
 # ASCII only: PS 5.1 misreads BOM-less UTF-8 as GBK.
 param(
     [switch]$SkipPackage,
     [switch]$Build,
-    [string]$OutDir = ''
+    [string]$OutDir = '',
+    [string]$PayloadZip = ''
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -52,7 +55,7 @@ if (Test-Path -LiteralPath $notesCheck) {
 
 # ---------------------------------------------------------------- payload ----
 $releaseRoot = Join-Path $root 'release'
-$zip = Join-Path $releaseRoot ("QuadVitals-{0}.zip" -f $version)
+$zip = if ($PayloadZip) { (Resolve-Path -LiteralPath $PayloadZip).Path } else { Join-Path $releaseRoot ("QuadVitals-{0}.zip" -f $version) }
 if (-not $SkipPackage) {
     Step 'package payload'
     $releaseArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'make-release.ps1'))
@@ -120,6 +123,7 @@ $sources = @(
     (Join-Path $root 'src\QuadVitals.Setup\Program.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\InstallerCore.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\InstallerCore.Cleanup.cs'),
+    (Join-Path $root 'src\QuadVitals.Setup\InstallerCore.Paths.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\SetupWindow.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\SetupWindow.Shell.cs'),
     (Join-Path $root 'src\QuadVitals.Setup\SetupWindow.Welcome.cs'),

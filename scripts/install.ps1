@@ -1,18 +1,20 @@
 # QuadVitals installer.
 #
-# Copies a built tree into a writable install directory, registers the DeskBand for the current
-# user (HKCU, no admin), optionally creates the logon task (one UAC), and starts the agent.
-#
-# The per-user install directory remains writable for application updates.
+# Copies a built tree into the Program Files install folder (administrator-only), registers the
+# DeskBand for the current user (HKCU), creates the logon task when asked, and starts the agent.
+# The folder is deliberately not writable by the logged-on user: the sensor host runs with the
+# highest privileges, so a user-writable folder would let any process of that user replace it.
 #
 #   powershell -File scripts\install.ps1                 # task follows settings.json preference
-#   powershell -File scripts\install.ps1 -Task           # force the logon task (one UAC)
-#   powershell -File scripts\install.ps1 -NoTask         # never create the task (no UAC)
-#   powershell -File scripts\install.ps1 -InstallDir D:\Apps\QuadVitals
+#   powershell -File scripts\install.ps1 -Task           # force the logon task
+#   powershell -File scripts\install.ps1 -NoTask         # never create the task
+#   powershell -File scripts\install.ps1 -InstallDir 'D:\Apps\QuadVitals'
+#
+# Needs administrator rights for the file copy; a hand run raises one UAC prompt.
 #
 # ASCII only: PS 5.1 misreads BOM-less UTF-8 as GBK.
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'QuadVitals'),
+    [string]$InstallDir = (Join-Path $env:ProgramFiles 'QuadVitals'),
     [switch]$Task,
     [switch]$NoTask,
     [switch]$NoStart
@@ -28,35 +30,67 @@ $bandOut = Join-Path $out 'deskband'
 
 function Step([string]$text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
 
-# A wrong -InstallDir writes product files (and the sensor driver) into someone else's folder. The
-# wizard validates too; this is for the script being called by hand. Roots, system folders and
-# folders that contain one are refused; the default is a child of LOCALAPPDATA, so being inside the
-# user profile stays fine.
-function Test-WritableInstallDir([string]$Dir) {
+# The install target must be a folder only an administrator can write to. Roots, Windows, ProgramData
+# and everything under the user profile are refused, the same rules InstallerCore.ValidateInstallDir
+# enforces in the wizard; Program Files and its children are the expected case.
+function Test-InstallDir([string]$Dir) {
     if ([string]::IsNullOrWhiteSpace($Dir)) { return $false }
     $sep = [IO.Path]::DirectorySeparatorChar
     try { $full = [IO.Path]::GetFullPath($Dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar) } catch { return $false }
     if ($full.Length -le 2) { return $false }
-    foreach ($dir in @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)) {
+    foreach ($dir in @($env:SystemRoot, $env:ProgramData)) {
         if ([string]::IsNullOrWhiteSpace($dir)) { continue }
         $dir = [IO.Path]::GetFullPath($dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar)
         if ($full -eq $dir -or $full.StartsWith($dir + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
         if ($dir.StartsWith($full + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
-    foreach ($dir in @($env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, [IO.Path]::GetTempPath())) {
+    foreach ($dir in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
         if ([string]::IsNullOrWhiteSpace($dir)) { continue }
         $dir = [IO.Path]::GetFullPath($dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar)
         if ($full -eq $dir) { return $false }
         if ($dir.StartsWith($full + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
+    foreach ($dir in @($env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, [IO.Path]::GetTempPath())) {
+        if ([string]::IsNullOrWhiteSpace($dir)) { continue }
+        $dir = [IO.Path]::GetFullPath($dir).TrimEnd($sep, [IO.Path]::AltDirectorySeparatorChar)
+        if ($full -eq $dir -or $full.StartsWith($dir + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
     return $true
 }
 
-if (-not (Test-WritableInstallDir $InstallDir)) {
+if (-not (Test-InstallDir $InstallDir)) {
     Write-Host ''
     Write-Host "refusing to install into $InstallDir" -ForegroundColor Red
-    Write-Host '  pick a folder of its own (the default is %LOCALAPPDATA%\QuadVitals)' -ForegroundColor Yellow
+    Write-Host '  pick a folder only an administrator can write to (the default is %ProgramFiles%\QuadVitals)' -ForegroundColor Yellow
     exit 2
+}
+
+# The file copy needs administrator rights. The wizard already elevates; a hand run re-launches itself
+# through cmd.exe, which keeps the UAC prompt on a Microsoft-signed publisher.
+function Test-Elevated {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+if (-not (Test-Elevated)) {
+    $log = Join-Path $env:TEMP 'QuadVitals-install-elevated.log'
+    $inner = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -InstallDir "' + $InstallDir + '"'
+    if ($Task) { $inner += ' -Task' }
+    if ($NoTask) { $inner += ' -NoTask' }
+    if ($NoStart) { $inner += ' -NoStart' }
+    $inner += ' > "' + $log + '" 2>&1'
+    Write-Host 'requesting elevation (one UAC prompt)...'
+    $proc = $null
+    try {
+        $proc = Start-Process cmd -ArgumentList '/c', $inner -Verb RunAs -PassThru -Wait -WindowStyle Hidden
+    } catch {
+        Write-Host ''
+        Write-Host '  elevation cancelled: nothing was installed' -ForegroundColor Yellow
+        exit 2
+    }
+    if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 | ForEach-Object { "  | $_" } }
+    exit $proc.ExitCode
 }
 
 # ---------------------------------------------------------------- source files ----
@@ -109,38 +143,63 @@ if ($LASTEXITCODE -ne 0) {
 Remove-LegacyAgentServices
 
 # ---------------------------------------------------------------- install dir ----
+# Program Files inherits its ACL: Users read + execute, administrators and SYSTEM full control.
+# There is no write probe anymore: the sensor driver lives in the system driver store since PawnIO
+# replaced WinRing0, so the folder does not need to be writable at run time.
 Step "install to $InstallDir"
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+Write-Host '  path: administrator-only (Users: read + execute)'
 
-# Refuse a read-only target before copying an incomplete application tree.
-try {
-    $probe = Join-Path $InstallDir '.write-test'
-    [IO.File]::WriteAllText($probe, 'ok')
-    Remove-Item -LiteralPath $probe -Force
-} catch {
-    throw "install dir is not writable: $InstallDir (needed for the LHM driver)"
+# ---------------------------------------------------------- legacy per-user install ----
+# Builds up to 1.2.0 lived in %LOCALAPPDATA%, which is what made the elevated logon task a local
+# privilege escalation. Removing that copy is part of the upgrade, not an optional cleanup.
+function Test-OurFolder([string]$Dir) {
+    # A failed earlier removal can leave only the band and runtime DLLs behind; recognise those too,
+    # otherwise a user-writable copy of the product survives every upgrade.
+    foreach ($marker in @('QuadVitals.Agent.exe', 'QuadVitals.Core.dll', 'QuadVitals.UI.dll',
+                          'QuadVitals-Uninstall.exe', 'QuadVitalsDeskBand.dll')) {
+        if (Test-Path -LiteralPath (Join-Path $Dir $marker)) { return $true }
+    }
+    if (@(Get-ChildItem -LiteralPath $Dir -Filter 'QuadVitalsDeskBand-*.dll' -File -ErrorAction SilentlyContinue).Count -gt 0) {
+        return $true
+    }
+    return $false
 }
-Write-Host '  writable: yes'
 
-# ---------------------------------------------------------------- legacy cleanup ----
-# A driver left loaded by an earlier build blocks the copy that follows, so stale copies are
-# removed first; one still held by the kernel is reported instead of forced.
-$legacy = @(
-    'QuadVitals.Agent.sys'
-)
-foreach ($dir in @($InstallDir, $agentOut, $uiOut, $bandOut)) {
-    if (-not (Test-Path -LiteralPath $dir)) { continue }
-    foreach ($name in $legacy) {
-        $path = Join-Path $dir $name
-        if (-not (Test-Path -LiteralPath $path)) { continue }
-        try {
-            Remove-Item -LiteralPath $path -Force
-            Write-Host "  removed legacy $path"
-        } catch {
-            Write-Host "  legacy file is locked (reboot to remove): $path" -ForegroundColor Yellow
+$legacyDir = Join-Path $env:LOCALAPPDATA 'QuadVitals'
+if ($legacyDir -ne $InstallDir -and (Test-Path -LiteralPath $legacyDir) -and (Test-OurFolder $legacyDir)) {
+    Step "remove old per-user install $legacyDir"
+    try {
+        Remove-Item -LiteralPath $legacyDir -Recurse -Force -ErrorAction Stop
+        Write-Host '  removed'
+    } catch {
+        # The old band DLL is mapped by Explorer until the shell restarts. Queue what is left for the
+        # next restart instead of leaving a user-writable copy behind indefinitely.
+        Write-Host "  some files are still in use; scheduled for the next restart: $legacyDir" -ForegroundColor Yellow
+        if (-not ('QVInstallNative' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class QVInstallNative {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool MoveFileEx(string existingFileName, string newFileName, int flags);
+}
+'@
         }
+        foreach ($item in @(Get-ChildItem -LiteralPath $legacyDir -Recurse -Force -ErrorAction SilentlyContinue | Sort-Object FullName -Descending)) {
+            try { [void][QVInstallNative]::MoveFileEx($item.FullName, $null, 4) } catch { }
+        }
+        try { [void][QVInstallNative]::MoveFileEx($legacyDir, $null, 4) } catch { }
     }
 }
+
+# ---------------------------------------------------------------- uninstaller copy ----
+# The uninstaller hands the work to a copy outside its own folder. That copy lives in ProgramData,
+# not %TEMP%: a copy under the user profile can be replaced between the copy and the launch. Users
+# keep write access so the unelevated uninstaller can still create that folder.
+$relocated = Join-Path $env:ProgramData 'QuadVitals\temp'
+New-Item -ItemType Directory -Path $relocated -Force | Out-Null
+& icacls $relocated /grant '*S-1-5-32-545:(OI)(CI)M' /T /C | Out-Null
 
 # ---------------------------------------------------------------- release band ----
 # ---------------------------------------------------------------- locked band dll ----
@@ -151,20 +210,6 @@ foreach ($dir in @($InstallDir, $agentOut, $uiOut, $bandOut)) {
 
 # ---------------------------------------------------------------- copy ----
 Step 'copy files'
-$script:explorerRestarted = $false
-
-function Reset-Explorer {
-    # The last resort for a locked file: a shell-loaded DLL (the band, or anything Explorer keeps mapped)
-    # cannot be replaced while the shell runs. Killing the shell is disruptive but recoverable - the
-    # (unelevated) installer starts it again once the copy is done, so the user only sees the taskbar
-    # blink instead of a failed install.
-    if ($script:explorerRestarted) { return $false }
-    $script:explorerRestarted = $true
-    Write-Host '  a file is locked; restarting Explorer and retrying' -ForegroundColor Yellow
-    Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Milliseconds 1800
-    return $true
-}
 
 function Copy-WithRetry([string]$Source, [string]$Destination) {
     for ($attempt = 1; $attempt -le 4; $attempt++) {
@@ -175,11 +220,9 @@ function Copy-WithRetry([string]$Source, [string]$Destination) {
             if ($attempt -eq 4) {
                 throw "cannot write $Destination ($($_.Exception.Message))"
             }
-            # One of the retries is spent restarting the shell rather than sleeping on a lock that
-            # will not clear by itself.
-            if ($attempt -eq 2) {
-                if (Reset-Explorer) { continue }
-            }
+            # Locked files here are the band DLL and the exes stopped above. The band falls back to a
+            # versioned name below; anything else needs Explorer restarted, which the wizard does
+            # from its unelevated process after this script returns.
             Start-Sleep -Milliseconds 700
         }
     }
@@ -221,8 +264,16 @@ foreach ($item in $optional) {
 # itself; a fresh install gets it by ticking 右键任务栏 -> 工具栏 (a local check keeps that call dead
 # keeps the show call from returning).
 Step 'register DeskBand (per-user)'
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-deskband.ps1') `
-    -DllPath $bandDllDst
+# The shell re-read is an optimisation (an already enabled band comes back by itself). It needs a
+# live Explorer: without one - a session 0 install, a CI box - the call fails on its COM refresh and
+# would abort a registration that already landed in HKCU. Skip it there; the shell picks the band up
+# at the next sign-in.
+$bandArgs = @('-DllPath', $bandDllDst)
+if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
+    $bandArgs += '-NoRefresh'
+    Write-Host '  no Explorer in this session; the registration takes effect at the next sign-in' -ForegroundColor DarkGray
+}
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-deskband.ps1') @bandArgs
 
 
 
@@ -283,7 +334,7 @@ if (-not $NoStart -and -not $driverRebootRequired) {
 }
 
 Write-Host ''
-Write-Host 'Installed. The band was shown on the taskbar (Explorer was restarted for it).' -ForegroundColor Green
+Write-Host 'Installed.' -ForegroundColor Green
 Write-Host 'If it is missing: right-click the taskbar -> Toolbars -> check "QuadVitals"'
 Write-Host '  (Windows asking whether the toolbar is compatible is normal; choose Yes)'
 Write-Host ''

@@ -87,6 +87,8 @@ try {
         Write-Host '[verify] render probe skipped (-SkipProbe)' -ForegroundColor Yellow
     }
 
+    [void](Invoke-Step 'install location gate (elevated binaries in Program Files)' 'scripts\maintenance\check-install-location.ps1' @())
+
 
     if ($Runtime) {
         Write-Host '[verify] runtime tests stop/restart the tray agent' -ForegroundColor Yellow

@@ -15,7 +15,7 @@
 #
 # ASCII only: PS 5.1 misreads BOM-less UTF-8 as GBK.
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'QuadVitals'),
+    [string]$InstallDir = (Join-Path $env:ProgramFiles 'QuadVitals'),
     [string[]]$Names = @('QuadVitals.Agent', 'QuadVitals.Settings'),
     [int]$Rounds = 3
 )
