@@ -35,6 +35,7 @@ namespace QuadVitals.Core.Tests
             Suite("MetricsSnapshot 风扇通道", SnapshotFans);
             Suite("MetricsSnapshot 逐盘表", SnapshotVolumes);
             Suite("SensorProtocol 传感器帧", SensorProtocolBehaviour);
+            Suite("SensorHostTrust 主机身份", SensorHostTrustBehaviour);
             Suite("MetricFormat 速率", FormatRate);
             Suite("MetricFormat 百分比/温度/字节", FormatOthers);
             Suite("HardwareNaming 硬件签名", HardwareNamingBehaviour);

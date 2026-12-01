@@ -19,8 +19,9 @@ $sources = @('TemperatureSource.cs', 'TemperatureWorker.cs', 'TemperatureLog.cs'
         if (Test-Path -LiteralPath $candidate) { $candidate } else { Join-Path $root "src\QuadVitals.Agent\$_" }
     }
 $sources += (Join-Path $root 'src\QuadVitals.Agent\AgentRestarter.cs')
+$sources += (Join-Path $root 'src\QuadVitals.Agent\SensorHostInspector.cs')
 & $CompilerPath /nologo /target:exe /langversion:7.3 /codepage:65001 /out:"$exe" /r:"$CoreDll" /r:"$fixture" `
-    $sources (Join-Path $testDir 'TemperatureRecoveryTests.cs')
+    $sources (Join-Path $testDir 'TemperatureRecoveryTests.cs') (Join-Path $testDir 'SensorTrustTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'temperature recovery test build failed' }
 Copy-Item -LiteralPath $CoreDll -Destination (Join-Path $outDir 'QuadVitals.Core.dll') -Force
 $previousAppData = $env:QUADVITALS_APPDATA

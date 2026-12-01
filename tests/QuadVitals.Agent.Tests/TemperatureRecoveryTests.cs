@@ -25,6 +25,7 @@ namespace QuadVitals.Agent
                     MissingDriver();
                     PowerModule();
                     RestartBudget();
+                    SensorTrustTests.Run(Check);
                 }
                 Console.WriteLine("temperature recovery: " + _passed + " passed / 0 failed");
                 return 0;

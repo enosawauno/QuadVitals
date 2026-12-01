@@ -144,6 +144,17 @@ namespace QuadVitals.Agent
                     {
                         pipe.Connect(500);
                         pipe.ReadMode = PipeTransmissionMode.Byte;
+
+                        // The pipe name is guessable, so confirm who is on the other end before
+                        // publishing anything it says: a same-user process can create this name,
+                        // but it cannot be the elevated host.
+                        string identity;
+                        if (!SensorHostInspector.TryCheck(pipe, out identity))
+                        {
+                            lock (_gate) { _latest = null; _reason = identity; }
+                            continue;
+                        }
+
                         pipe.WriteByte(1);
                         pipe.Flush();
 
