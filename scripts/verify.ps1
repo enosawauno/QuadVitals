@@ -49,6 +49,7 @@ try {
 
     if (-not $SkipAgent) {
         [void](Invoke-Step 'Agent compile (temp output)' 'scripts\build-agent.ps1' @('-SkipCore', '-OutDir', 'build\tmp\agent-check'))
+        [void](Invoke-Step 'Sensor host compile (temp output)' 'scripts\build-sensorhost.ps1' @('-SkipCore', '-OutDir', 'build\tmp\sensorhost-check'))
         [void](Invoke-Step 'Temperature startup recovery regression' 'scripts\test-temperature-recovery.ps1' @())
         [void](Invoke-Step 'Sensor dependency regression' 'scripts\test-sensor-runtime.ps1' @())
     } else {
@@ -67,6 +68,7 @@ try {
         $metadataArgs += '-SkipAgent'
     } else {
         $metadataArgs += @('-AgentPath', 'build\tmp\agent-check\QuadVitals.Agent.exe')
+        $metadataArgs += @('-SensorHostPath', 'build\tmp\sensorhost-check\QuadVitals.SensorHost.exe')
     }
     if ($SkipUi) {
         $metadataArgs += '-SkipUi'

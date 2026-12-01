@@ -11,7 +11,7 @@
 # ASCII only: PS 5.1 misreads BOM-less UTF-8 as GBK.
 param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'QuadVitals'),
-    [string]$TaskName = 'QuadVitals Agent',
+    [string]$TaskName = 'QuadVitals Sensor',
     [switch]$KeepFiles,
     [switch]$RemoveSettings,
     [switch]$SkipTask
@@ -69,7 +69,7 @@ function Test-SafeInstallDir([string]$Dir) {
         if ($full -eq $dir -or $full.StartsWith($dir + $sep, [StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
 
-    foreach ($marker in @('QuadVitals.Agent.exe', 'QuadVitals.UI.dll', 'QuadVitals-Uninstall.exe')) {
+    foreach ($marker in @('QuadVitals.Agent.exe', 'QuadVitals.SensorHost.exe', 'QuadVitals.UI.dll', 'QuadVitals-Uninstall.exe')) {
         if (Test-Path -LiteralPath (Join-Path $full $marker)) { return $true }
     }
     return $false
@@ -100,6 +100,15 @@ if ($SkipTask) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'uninstall-agent-task.ps1') `
         -TaskName $TaskName
 }
+
+# An upgrade from the single-process build leaves "QuadVitals Agent" behind; if it stays, the next
+# logon starts a second publisher that fights for the shared-memory channel.
+if ($TaskName -ne 'QuadVitals Agent') {
+    & cmd.exe /c 'schtasks /Delete /TN "QuadVitals Agent" /F >nul 2>&1'
+}
+
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+Remove-ItemProperty -Path $runKey -Name 'QuadVitals Agent' -ErrorAction SilentlyContinue
 
 Step 'unregister DeskBand'
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'uninstall-deskband.ps1')

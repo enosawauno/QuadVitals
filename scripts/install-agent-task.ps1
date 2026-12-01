@@ -5,15 +5,15 @@
 # get exactly one UAC prompt. Run it without -Elevated from a normal shell.
 param(
     [string]$AgentArguments = '--quiet',
-    [string]$TaskName = 'QuadVitals Agent',
+    [string]$TaskName = 'QuadVitals Sensor',
     [string]$AgentExe = '',
     [switch]$MonitorOnBattery,
     [switch]$Elevated
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $AgentExe) { $AgentExe = Join-Path $root 'build\out\agent\QuadVitals.Agent.exe' }
-if (-not (Test-Path -LiteralPath $AgentExe)) { throw "missing $AgentExe (run scripts\build-agent.ps1 or pass -AgentExe)" }
+if (-not $AgentExe) { $AgentExe = Join-Path $root 'build\out\sensorhost\QuadVitals.SensorHost.exe' }
+if (-not (Test-Path -LiteralPath $AgentExe)) { throw "missing $AgentExe (run scripts\build-sensorhost.ps1 or pass -AgentExe)" }
 $agentExe = (Resolve-Path -LiteralPath $AgentExe).Path
 
 function Test-Elevated {

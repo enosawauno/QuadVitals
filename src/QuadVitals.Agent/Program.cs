@@ -104,60 +104,47 @@ namespace QuadVitals.Agent
             List<string> warnings;
             Settings settings = Settings.Load(Settings.DefaultPath, out warnings);
 
-            string temperatureError;
-            TemperatureSource temperature = TemperatureSource.Create(out temperatureError);
+            SensorClient sensors = new SensorClient();
+            sensors.Start();
 
             string gpuError;
             GpuSource gpu = GpuSource.Create(out gpuError);
 
-            // Diagnostics: the temperature sensor can only work elevated, and "no data" looks the
-            // same whether the process lacks the token or the driver refused — record which.
+            // The agent itself is unelevated from now on; whether the sensors are readable depends on
+            // the host next to it. "No data" therefore has two meanings and the log records which.
             new TemperatureLog().Report("启动：提权=" + (IsElevated() ? "是" : "否") +
-                " LHM=" + (temperature.IsAvailable ? "可用" : (temperature.UnavailableReason ?? "不可用")) +
+                " 传感器主机=" + (sensors.IsAvailable ? "可用" : (sensors.UnavailableReason ?? "不可用")) +
                 " NVML=" + (gpu.IsAvailable ? "可用" : (gpu.UnavailableReason ?? "不可用")));
 
-            bool elevated = IsElevated();
-            AgentRestarter restarter = new AgentRestarter();
-            Action quitAgent = null;
             Action<string> onStall = reason =>
             {
-                if (!elevated)
-                {
-                    new TemperatureLog().Report("温度长时间无数据，但进程未提权，跳过自动重启（" + reason + "）");
-                    return;
-                }
-                restarter.Request(reason, () => { Action quit = quitAgent; if (quit != null) quit(); });
+                // The host owns the LHM session, so a stalled sensor is its problem to repair: either
+                // its own reopen or the watchdog in the dashboard restarting it. Log the transition
+                // and keep publishing the metrics that do not depend on the driver.
+                new TemperatureLog().Report("温度长时间无数据（" + reason + "），等传感器主机恢复");
             };
 
-            using (AgentLoop loop = new AgentLoop(settings, temperature, gpu,
-                       TemperatureWorker.DefaultIntervalMs, onStall, elevated))
+            using (AgentLoop loop = new AgentLoop(settings, sensors, gpu))
             using (SettingsMonitor monitor = new SettingsMonitor(Settings.DefaultPath))
             using (AgentRuntime runtime = new AgentRuntime(loop, settings.RefreshMs, monitor))
+            using (sensors)
             using (gpu)
             {
                 runtime.Start();
 
-                // The dashboard cannot write ProgramData, so the elevated agent owns the update
-                // download. A failure here must not take the tray down; the dashboard reports
-                // "传感器没有运行" when the pipe is absent.
-                UpdateServer updateServer = null;
-                try { updateServer = UpdateServer.Start(); }
-                catch (Exception ex) { new TemperatureLog().Report("更新下载通道启动失败: " + ex.GetType().Name); }
-
-                using (updateServer)
                 using (TrayHost tray = new TrayHost(runtime, settings, null))
                 {
-                    quitAgent = tray.Quit;
                     tray.SetQuitAction(() => tray.Quit());
                     // 第二次启动只负责告诉已有实例“我在”，不再弹诊断窗：登录任务重复触发、
                     // 脚本重启与更新拉起都会走到这里，一弹就是一个盖住其他窗口的深色面板。
                     // 诊断信息改由托盘菜单与任务栏右键菜单打开。
                     single.QuitRequested += tray.Quit;
-                    // 任务栏右键的「重启传感器」：换一个新进程重建温度与显卡的读取会话。手动请求不受
-                    // 一小时自动重启预算的限制，也不消耗它。
+                    // “重启传感器”重启的是持有管理员令牌的主机，托盘与发布线程不跟着重启。
                     single.RestartRequested += () =>
-                        restarter.Request("手动重启传感器", () => { Action quit = quitAgent; if (quit != null) quit(); },
-                            true, true);
+                    {
+                        new TemperatureLog().Report("手动重启传感器主机");
+                        SensorHostLauncher.Restart();
+                    };
                     single.StartWatching();
 
                     tray.RunMessageLoop(null);
@@ -181,19 +168,17 @@ namespace QuadVitals.Agent
 
             int period = intervalMs > 0 ? intervalMs : settings.RefreshMs;
 
-            string temperatureError;
-            TemperatureSource temperature = TemperatureSource.Create(out temperatureError);
-            if (temperatureError != null) Console.WriteLine("[temperature] " + temperatureError);
+            SensorClient sensors = new SensorClient();
+            sensors.Start();
 
             string gpuError;
             GpuSource gpu = GpuSource.Create(out gpuError);
-            if (gpuError != null) Console.WriteLine("[gpu] " + gpuError);
 
             Console.WriteLine("QuadVitals Agent（控制台/探针模式）");
             Console.WriteLine("  settings   : " + settings);
             Console.WriteLine("  period     : " + period + " ms");
             Console.WriteLine("  network    : " + settings.NetworkAdapter);
-            Console.WriteLine("  temperature: " + (temperature.IsAvailable ? "LHM 可用" : "不可用（" + temperature.UnavailableReason + "）"));
+            Console.WriteLine("  sensors    : " + (sensors.IsAvailable ? "传感器主机可用" : ("不可用（" + (sensors.UnavailableReason ?? "未连接") + "）")));
             Console.WriteLine("  gpu        : " + (gpu.IsAvailable ? gpu.Name : "不可用（" + gpu.UnavailableReason + "）"));
             Console.WriteLine("  channel    : " + MetricsChannel.MapName);
             Console.WriteLine();
@@ -210,10 +195,10 @@ namespace QuadVitals.Agent
             }
 
             bool elevated = IsElevated();
-            using (AgentLoop loop = new AgentLoop(settings, temperature, gpu,
-                       TemperatureWorker.DefaultIntervalMs, null, elevated))
+            using (AgentLoop loop = new AgentLoop(settings, sensors, gpu))
             using (SettingsMonitor monitor = new SettingsMonitor(Settings.DefaultPath))
             using (AgentRuntime runtime = new AgentRuntime(loop, period, monitor, intervalMs <= 0))
+            using (sensors)
             using (gpu)
             {
                 DateTime startedUtc = DateTime.UtcNow;

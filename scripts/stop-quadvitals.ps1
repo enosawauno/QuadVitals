@@ -16,13 +16,15 @@
 # ASCII only: PS 5.1 misreads BOM-less UTF-8 as GBK.
 param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'QuadVitals'),
-    [string[]]$Names = @('QuadVitals.Agent', 'QuadVitals.Settings'),
+    [string[]]$Names = @('QuadVitals.Agent', 'QuadVitals.Settings', 'QuadVitals.SensorHost'),
     [int]$Rounds = 3
 )
 $ErrorActionPreference = 'Continue'
 
-# Graceful first: the agent owns the shared-memory channel and a sensor driver, and --exit lets it clean
-# both up. Forcing it is only the fallback.
+# Graceful first: the host owns the LHM session and the update download; --exit closes both cleanly,
+# and the agent drops the shared-memory channel. Forcing them is only the fallback.
+$installedHost = Join-Path $InstallDir 'QuadVitals.SensorHost.exe'
+if (Test-Path -LiteralPath $installedHost) { & $installedHost --exit | Out-Null }
 $installedAgent = Join-Path $InstallDir 'QuadVitals.Agent.exe'
 if (Test-Path -LiteralPath $installedAgent) {
     & (Join-Path $PSScriptRoot 'stop-agent.ps1') -Exe $installedAgent

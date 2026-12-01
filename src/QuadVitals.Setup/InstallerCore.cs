@@ -372,7 +372,7 @@ namespace QuadVitals.Setup
 
         // ---- logon task ----------------------------------------------------------------
 
-        private const string LogonTaskName = "QuadVitals Agent";
+        private const string LogonTaskName = "QuadVitals Sensor";
 
         /// <summary>
         /// Turns a script exit code plus its output into one sentence a person can act on. Every text

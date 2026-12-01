@@ -108,12 +108,12 @@ namespace QuadVitals.Agent
         {
             get
             {
-                TemperatureWorker worker = _loop.Temperature;
-                if (worker == null) return "未配置";
-                if (!worker.HasSource) return "LHM 不可用";
+                SensorClient sensors = _loop.Sensors;
+                if (sensors == null) return "未配置";
+                if (!sensors.IsAvailable) return sensors.UnavailableReason ?? "传感器主机未运行";
                 double celsius;
                 string reason;
-                return worker.TryGet(DateTime.UtcNow, TimeSpan.FromSeconds(6), out celsius, out reason)
+                return sensors.TryGet(DateTime.UtcNow, TimeSpan.FromSeconds(6), out celsius, out reason)
                     ? "可用"
                     : (reason ?? "无数据");
             }

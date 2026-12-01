@@ -20,6 +20,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root 'build\out'
 $agentOut = Join-Path $out 'agent'
+$sensorOut = Join-Path $out 'sensorhost'
 $uiOut = Join-Path $out 'ui'
 $bandOut = Join-Path $out 'deskband'
 
@@ -65,6 +66,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 # Paths are relative to the stage root and must stay in the folders install.ps1 reads.
 $payload = @(
     @{ Src = (Join-Path $agentOut 'QuadVitals.Agent.exe');           Dst = 'build\out\agent\QuadVitals.Agent.exe' },
+    @{ Src = (Join-Path $sensorOut 'QuadVitals.SensorHost.exe');      Dst = 'build\out\sensorhost\QuadVitals.SensorHost.exe' },
     @{ Src = (Join-Path $agentOut 'QuadVitals.Core.dll');            Dst = 'build\out\agent\QuadVitals.Core.dll' },
     @{ Src = (Join-Path $agentOut 'tray.ico');                       Dst = 'build\out\agent\tray.ico' },
     @{ Src = (Join-Path $uiOut 'QuadVitals.Settings.exe');           Dst = 'build\out\ui\QuadVitals.Settings.exe' },

@@ -197,6 +197,7 @@ if ($info.FileVersion -notlike "$version*") {
 Step 'verify payload binary versions'
 $payloadBinaries = @(
     (Join-Path $root 'build\out\agent\QuadVitals.Agent.exe'),
+    (Join-Path $root 'build\out\sensorhost\QuadVitals.SensorHost.exe'),
     (Join-Path $root 'build\out\agent\QuadVitals.Core.dll'),
     (Join-Path $root 'build\out\ui\QuadVitals.Settings.exe'),
     (Join-Path $root 'build\out\ui\QuadVitals.UI.dll'),

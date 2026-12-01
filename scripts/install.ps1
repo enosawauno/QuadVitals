@@ -25,6 +25,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root 'build\out'
 $agentOut = Join-Path $out 'agent'
+$sensorOut = Join-Path $out 'sensorhost'
 $uiOut = Join-Path $out 'ui'
 $bandOut = Join-Path $out 'deskband'
 
@@ -97,6 +98,7 @@ if (-not (Test-Elevated)) {
 Step 'check build outputs'
 $required = @(
     @{ Src = (Join-Path $agentOut 'QuadVitals.Agent.exe');      Dst = 'QuadVitals.Agent.exe' },
+    @{ Src = (Join-Path $sensorOut 'QuadVitals.SensorHost.exe'); Dst = 'QuadVitals.SensorHost.exe' },
     @{ Src = (Join-Path $agentOut 'QuadVitals.Core.dll');       Dst = 'QuadVitals.Core.dll' },
     @{ Src = (Join-Path $agentOut 'tray.ico');                  Dst = 'tray.ico' },
     @{ Src = (Join-Path $uiOut 'QuadVitals.Settings.exe');      Dst = 'QuadVitals.Settings.exe' },
@@ -309,10 +311,14 @@ if ($NoTask) {
     Write-Host '  (use -Task to force it, or tick the box in the dashboard and install again)'
 } else {
     Step 'install logon task (one UAC prompt)'
+    # The old single-process build created "QuadVitals Agent"; two agents at logon would fight for
+    # the shared-memory channel. cmd swallows the "not found" on a machine that never had it, which
+    # PowerShell would turn into a terminating error.
+    & cmd.exe /c 'schtasks /Delete /TN "QuadVitals Agent" /F >nul 2>&1'
     # Cancelling the UAC prompt must not abort the install: the files and the band registration are
     # already in place, and the only thing missing is autostart. Report it and carry on.
     try {
-        $taskArgs = @('-AgentExe', (Join-Path $InstallDir 'QuadVitals.Agent.exe'))
+        $taskArgs = @('-AgentExe', (Join-Path $InstallDir 'QuadVitals.SensorHost.exe'), '-TaskName', 'QuadVitals Sensor')
         if ($monitorOnBattery) { $taskArgs += '-MonitorOnBattery' }
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'install-agent-task.ps1') @taskArgs
         if ($LASTEXITCODE -ne 0) { throw "install-agent-task.ps1 exit code $LASTEXITCODE" }
@@ -323,12 +329,44 @@ if ($NoTask) {
     }
 }
 
+# Autostart for the unelevated agent: HKCU Run needs no rights and no task file. It follows the same
+# preference as the host task so "start with Windows" stays a single switch in the dashboard.
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if ($Task -or $wantTask) {
+    $runValue = '"' + (Join-Path $InstallDir 'QuadVitals.Agent.exe') + '" --quiet'
+    Set-ItemProperty -Path $runKey -Name 'QuadVitals Agent' -Value $runValue -ErrorAction SilentlyContinue
+} else {
+    Remove-ItemProperty -Path $runKey -Name 'QuadVitals Agent' -ErrorAction SilentlyContinue
+}
+
 # ---------------------------------------------------------------- start ----
 if (-not $NoStart -and -not $driverRebootRequired) {
-    Step 'start agent'
-    Start-Process -FilePath (Join-Path $InstallDir 'QuadVitals.Agent.exe')
+    Step 'start sensor host and agent'
+    # The host must run elevated: this script already is, so a plain start inherits the token.
+    $hostExe = Join-Path $InstallDir 'QuadVitals.SensorHost.exe'
+    if (Get-ScheduledTask -TaskName 'QuadVitals Sensor' -ErrorAction SilentlyContinue) {
+        # Prefer the task so the process is owned by the same path the next logon uses.
+        & cmd.exe /c 'schtasks /Run /TN "QuadVitals Sensor" >nul 2>&1'
+    }
+    if (-not (Get-Process -Name 'QuadVitals.SensorHost' -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath $hostExe
+    }
     Start-Sleep -Seconds 2
+
+    # The agent must NOT inherit this elevated token: it owns the tray, the dashboard entry and the
+    # shared-memory publisher, none of which need an administrator. Explorer launches it with the
+    # user's normal token; the plain start is only the fallback for a machine without a shell.
+    $agentExe = Join-Path $InstallDir 'QuadVitals.Agent.exe'
+    Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $agentExe + '"')
+    Start-Sleep -Seconds 3
+    if (-not (Get-Process -Name 'QuadVitals.Agent' -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath $agentExe
+        Start-Sleep -Seconds 2
+    }
+    $hostProcess = Get-Process -Name 'QuadVitals.SensorHost' -ErrorAction SilentlyContinue | Select-Object -First 1
     $agent = Get-Process -Name 'QuadVitals.Agent' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($hostProcess) { Write-Host ("  sensor host up (pid {0})" -f $hostProcess.Id) -ForegroundColor Green }
+    else { Write-Host '  sensor host did NOT start (see %APPDATA%\QuadVitals\agent-temp.log)' -ForegroundColor Red }
     if ($agent) { Write-Host ("  agent up (pid {0})" -f $agent.Id) -ForegroundColor Green }
     else { Write-Host '  agent did NOT start (see %APPDATA%\QuadVitals\agent-crash.log)' -ForegroundColor Red }
 }

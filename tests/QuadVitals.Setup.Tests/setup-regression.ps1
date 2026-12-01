@@ -403,6 +403,11 @@ Check 'the installer payload carries the cleanup script' (($makeReleaseSource.Co
 Check 'the logon task honours the battery preference' (($installTaskSource.Contains('MonitorOnBattery')) -and ($installTaskSource.Contains('DisallowStartIfOnBatteries')) -and ($installTaskSource.Contains('StopIfGoingOnBatteries'))) ''
 Check 'the installer passes the battery preference' (($installSource.Contains('monitorOnBattery')) -and ($installSource.Contains('-MonitorOnBattery'))) ''
 Check 'the dashboard repair path rebuilds the task with the preference' (($agentLauncherSource.Contains('MonitorOnBattery')) -and ($agentLauncherSource.Contains('Register-ScheduledTask'))) ''
+Check 'the installer carries the sensor host' ($installSource.Contains('QuadVitals.SensorHost.exe')) ''
+Check 'the logon task points at the sensor host' (($installSource.Contains("'QuadVitals Sensor'")) -and ($installTaskSource.Contains('QuadVitals.SensorHost.exe'))) ''
+Check 'the agent autostarts without a task' (($installSource.Contains('CurrentVersion\Run')) -and ($installSource.Contains("'QuadVitals Agent'"))) ''
+Check 'the setup recognises the renamed task' ($coreSource.Contains('QuadVitals Sensor')) ''
+Check 'the dashboard starts the sensor host' ($agentLauncherSource.Contains('QuadVitals.SensorHost.exe')) ''
 
 $win.Close()
 $win2.Close()

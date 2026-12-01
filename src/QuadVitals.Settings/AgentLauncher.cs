@@ -20,9 +20,9 @@ namespace QuadVitals.Settings
     /// </summary>
     internal static class AgentLauncher
     {
-        public const string TaskName = "QuadVitals Agent";
+        public const string TaskName = "QuadVitals Sensor";
         /// <summary>Process name without the .exe suffix, as the task manager reports it.</summary>
-        public const string ProcessName = "QuadVitals.Agent";
+        public const string ProcessName = "QuadVitals.SensorHost";
 
         /// <summary>Full path of the agent exe, or null when it cannot be found.</summary>
         public static string ResolveExe()
@@ -30,11 +30,13 @@ namespace QuadVitals.Settings
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string[] candidates = new string[]
             {
-                Path.Combine(baseDir, "QuadVitals.Agent.exe"),
-                // Developer layout: build\out\ui\QuadVitals.Settings.exe next to build\out\agent\.
-                Path.Combine(baseDir, @"..\agent\QuadVitals.Agent.exe"),
+                Path.Combine(baseDir, "QuadVitals.SensorHost.exe"),
+                // Developer layout: build\out\ui\QuadVitals.Settings.exe next to build\out\sensorhost\.
+                Path.Combine(baseDir, @"..\sensorhost\QuadVitals.SensorHost.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"QuadVitals\QuadVitals.Agent.exe")
+                    @"QuadVitals\QuadVitals.SensorHost.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    @"QuadVitals\QuadVitals.SensorHost.exe")
             };
 
             foreach (string candidate in candidates)
@@ -58,10 +60,14 @@ namespace QuadVitals.Settings
             string exe = ResolveExe();
 
             AgentLaunchMode mode = AgentLaunchPlan.Decide(logonTaskStarted, exe);
-            if (mode == AgentLaunchMode.LogonTask) return null;
+            if (mode == AgentLaunchMode.LogonTask)
+            {
+                StartAgent();
+                return null;
+            }
             if (mode == AgentLaunchMode.MissingExe)
             {
-                return "找不到传感器程序（QuadVitals.Agent.exe）：它应与设置程序同目录，或已安装到本机";
+                return "找不到传感器主机（QuadVitals.SensorHost.exe）：它应与设置程序同目录，或已安装到本机";
             }
 
             try
@@ -73,6 +79,7 @@ namespace QuadVitals.Settings
                     Verb = "runas"
                 };
                 Process.Start(info);
+                StartAgent();
                 return null;
             }
             catch (Win32Exception ex)
@@ -87,6 +94,51 @@ namespace QuadVitals.Settings
             {
                 return "无法启动传感器：" + ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Starts the unelevated publisher if it is not running. The tray, the shared-memory frame and
+        /// the metrics that do not need an administrator token all live in that process, and it must
+        /// never be started elevated just because the sensor host was.
+        /// </summary>
+        public static void StartAgent()
+        {
+            try
+            {
+                if (Process.GetProcessesByName("QuadVitals.Agent").Length > 0) return;
+                string exe = ResolveAgentExe();
+                if (exe == null) return;
+                ProcessStartInfo info = new ProcessStartInfo(exe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(exe),
+                    UseShellExecute = false
+                };
+                Process.Start(info);
+            }
+            catch (Exception)
+            {
+                // The dashboard still works without the tray; the status panel shows what is missing.
+            }
+        }
+
+        private static string ResolveAgentExe()
+        {
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string[] candidates = new string[]
+            {
+                Path.Combine(baseDir, "QuadVitals.Agent.exe"),
+                Path.Combine(baseDir, @"..\agent\QuadVitals.Agent.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    @"QuadVitals\QuadVitals.Agent.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    @"QuadVitals\QuadVitals.Agent.exe")
+            };
+            foreach (string candidate in candidates)
+            {
+                try { if (File.Exists(candidate)) return Path.GetFullPath(candidate); }
+                catch (Exception) { }
+            }
+            return null;
         }
 
         /// <summary>
@@ -188,8 +240,10 @@ namespace QuadVitals.Settings
         /// </summary>
         public static bool RequestExit()
         {
-            if (AgentControl.RequestQuit()) return true;
-            return RunSchtasks("/End");
+            bool asked = SensorHostControl.RequestQuit();
+            if (AgentControl.RequestQuit()) asked = true;
+            if (RunSchtasks("/End")) asked = true;
+            return asked;
         }
 
         /// <summary>True when no agent process is left within the timeout.</summary>

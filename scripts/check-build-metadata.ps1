@@ -15,6 +15,7 @@
 param(
     [string]$CorePath = 'build\out\core\QuadVitals.Core.dll',
     [string]$AgentPath = 'build\out\agent\QuadVitals.Agent.exe',
+    [string]$SensorHostPath = 'build\out\sensorhost\QuadVitals.SensorHost.exe',
     [string]$UiPath = 'build\out\ui\QuadVitals.UI.dll',
     [string]$SettingsPath = 'build\out\ui\QuadVitals.Settings.exe',
     [string]$DeskBandPath = 'build\out\deskband\QuadVitalsDeskBand.dll',
@@ -96,13 +97,14 @@ if ($SelfTest) {
     exit 0
 }
 
-if ($SkipAgent) { $AgentPath = '' }
+if ($SkipAgent) { $AgentPath = ''; $SensorHostPath = '' }
 if ($SkipUi) { $UiPath = ''; $SettingsPath = '' }
 if ($SkipNative) { $DeskBandPath = '' }
 
 $entries = @(
     @{ Label = 'Core'; Path = $CorePath },
     @{ Label = 'Agent'; Path = $AgentPath },
+    @{ Label = 'SensorHost'; Path = $SensorHostPath },
     @{ Label = 'UI'; Path = $UiPath },
     @{ Label = 'Settings'; Path = $SettingsPath },
     @{ Label = 'DeskBand'; Path = $DeskBandPath }

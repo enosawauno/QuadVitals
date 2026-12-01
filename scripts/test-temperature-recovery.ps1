@@ -13,8 +13,12 @@ $exe = Join-Path $outDir 'TemperatureRecovery.Tests.exe'
 $testDir = Join-Path $root 'tests\QuadVitals.Agent.Tests'
 & $CompilerPath /nologo /target:library /langversion:7.3 /codepage:65001 /out:"$fixture" (Join-Path $testDir 'FakeHardware.cs')
 if ($LASTEXITCODE -ne 0) { throw 'LHM fixture build failed' }
-$sources = @('TemperatureSource.cs', 'TemperatureWorker.cs', 'TemperatureLog.cs', 'AgentRestarter.cs', 'CpuPowerLimitSource.cs') |
-    ForEach-Object { Join-Path $root "src\QuadVitals.Agent\$_" }
+$sources = @('TemperatureSource.cs', 'TemperatureWorker.cs', 'TemperatureLog.cs', 'CpuPowerLimitSource.cs') |
+    ForEach-Object {
+        $candidate = Join-Path $root "src\QuadVitals.SensorHost\$_"
+        if (Test-Path -LiteralPath $candidate) { $candidate } else { Join-Path $root "src\QuadVitals.Agent\$_" }
+    }
+$sources += (Join-Path $root 'src\QuadVitals.Agent\AgentRestarter.cs')
 & $CompilerPath /nologo /target:exe /langversion:7.3 /codepage:65001 /out:"$exe" /r:"$CoreDll" /r:"$fixture" `
     $sources (Join-Path $testDir 'TemperatureRecoveryTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'temperature recovery test build failed' }

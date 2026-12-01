@@ -18,33 +18,27 @@ namespace QuadVitals.Agent
         private readonly PerCoreCpuSampler _perCore = new PerCoreCpuSampler();
         private readonly MemorySampler _memory = new MemorySampler();
         private readonly NetworkWorker _network;
-        private readonly TemperatureWorker _temperature;
+        private readonly SensorClient _sensors;
         private readonly GpuSource _gpu;
         private readonly DiskSampler _disk = new DiskSampler();
         private readonly DiskIoSampler _diskIo = new DiskIoSampler();
-        private readonly VolumeIoSampler _volumeIo = new VolumeIoSampler();
-        private readonly CpuPowerLimitSource _cpuTdp = new CpuPowerLimitSource();
         private readonly Stopwatch _stage = new Stopwatch();
-        private readonly bool _elevated;
         private Settings _settings;
 
-        public AgentLoop(Settings settings, TemperatureSource temperature)
-            : this(settings, temperature, null, TemperatureWorker.DefaultIntervalMs)
+        public AgentLoop(Settings settings, SensorClient sensors)
+            : this(settings, sensors, null)
         {
         }
 
-        public AgentLoop(Settings settings, TemperatureSource temperature, GpuSource gpu,
-                         int temperatureIntervalMs = TemperatureWorker.DefaultIntervalMs,
-                         Action<string> temperatureStall = null, bool elevated = false)
+        public AgentLoop(Settings settings, SensorClient sensors, GpuSource gpu)
         {
             _settings = settings ?? Settings.CreateDefault();
-            _elevated = elevated;
             _network = new NetworkWorker(_settings.NetworkAdapter, SampleIntervalFor(_settings));
-            _temperature = new TemperatureWorker(temperature, temperatureIntervalMs, temperatureStall);
+            _sensors = sensors;
             _gpu = gpu;
         }
 
-        public TemperatureWorker Temperature { get { return _temperature; } }
+        public SensorClient Sensors { get { return _sensors; } }
 
         public string NetworkAdapterName { get { return _network.AdapterName; } }
 
@@ -80,8 +74,11 @@ namespace QuadVitals.Agent
                 TimestampUtc = nowUtc,
                 Flags = MetricFlags.AgentAlive | MetricFlags.ElevationKnown
             };
-            if (_elevated) snapshot.Flags |= MetricFlags.Elevated;
-            if (_temperature.PawnIoMissing) snapshot.Flags |= MetricFlags.PawnIoMissing;
+            if (_sensors != null)
+            {
+                if (_sensors.HostElevated) snapshot.Flags |= MetricFlags.Elevated;
+                if (_sensors.PawnIoMissing) snapshot.Flags |= MetricFlags.PawnIoMissing;
+            }
 
             TickTimings timings = new TickTimings();
             _stage.Restart();
@@ -129,7 +126,7 @@ namespace QuadVitals.Agent
 
             double celsius;
             string reason;
-            if (_temperature.TryGet(nowUtc, TimeSpan.FromSeconds(12), out celsius, out reason))
+            if (_sensors != null && _sensors.TryGet(nowUtc, TimeSpan.FromSeconds(12), out celsius, out reason))
             {
                 snapshot.TemperatureC = (float)Math.Round(celsius, 1);
                 snapshot.Flags |= MetricFlags.TemperatureValid;
@@ -137,7 +134,7 @@ namespace QuadVitals.Agent
 
             // 功耗与温度同一个 5 s 节拍：读不到就保持 0（= 未知），不编数字。
             double watts;
-            if (_temperature.TryGetPower(nowUtc, TimeSpan.FromSeconds(12), out watts))
+            if (_sensors != null && _sensors.TryGetPower(nowUtc, TimeSpan.FromSeconds(12), out watts))
             {
                 snapshot.CpuPowerWatts = (float)Math.Round(watts, 1);
                 snapshot.Flags |= MetricFlags.CpuPowerValid;
@@ -145,13 +142,13 @@ namespace QuadVitals.Agent
 
             // 两个数各占一个槽：基础功耗（TDP/PBP）写 170，固件配置的上限（PL1/PL2 取大）写 370。
             // 读不到就写 0，界面退回型号表并标估算。
-            double cpuLimit = _cpuTdp.Read(nowUtc);
-            double cpuBase = _cpuTdp.BaseTdpWatts;
-            snapshot.CpuPowerLimitWatts = cpuLimit > 0 ? (ushort)Math.Round(cpuLimit) : (ushort)0;
-            snapshot.CpuTdpWatts = cpuBase > 0 ? (ushort)Math.Round(cpuBase) : (ushort)0;
+            ushort cpuLimit = _sensors == null ? (ushort)0 : _sensors.CpuPowerLimitWatts;
+            ushort cpuBase = _sensors == null ? (ushort)0 : _sensors.CpuBaseTdpWatts;
+            snapshot.CpuPowerLimitWatts = cpuLimit;
+            snapshot.CpuTdpWatts = cpuBase;
 
             MetricsSnapshot.FanReading[] fans;
-            if (_temperature.TryGetFans(nowUtc, TimeSpan.FromSeconds(12), out fans))
+            if (_sensors != null && _sensors.TryGetFans(nowUtc, TimeSpan.FromSeconds(12), out fans))
             {
                 snapshot.Fans = fans;
                 snapshot.Flags |= MetricFlags.FanValid;
@@ -205,8 +202,12 @@ namespace QuadVitals.Agent
                 snapshot.DiskIoWriteBytesPerSec = (float)diskWrite;
                 snapshot.Flags |= MetricFlags.DiskIoValid;
             }
-            MetricsSnapshot.VolumeIo[] volumes = _volumeIo.Sample(nowUtc);
-            if (volumes.Length > 0) snapshot.Volumes = volumes;
+            MetricsSnapshot.VolumeIo[] volumes;
+            if (_sensors != null && _sensors.TryGetVolumes(nowUtc, TimeSpan.FromSeconds(12), out volumes) &&
+                volumes.Length > 0)
+            {
+                snapshot.Volumes = volumes;
+            }
             timings.DiskIoMs = Lap();
 
             LastTimings = timings;
@@ -229,9 +230,8 @@ namespace QuadVitals.Agent
 
         public void Dispose()
         {
-            if (_volumeIo != null) _volumeIo.Dispose();
             if (_network != null) _network.Dispose();
-            if (_temperature != null) _temperature.Dispose();
+            if (_sensors != null) _sensors.Dispose();
         }
     }
 
