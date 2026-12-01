@@ -2,8 +2,9 @@
 //
 // Thin by design: it only reads settings.json and the shared-memory snapshot
 // and draws. No sensor access, no network, no blocking calls; entry points null-check their
-// inputs. It runs inside explorer, so a fault here takes the taskbar with it: there is no
-// exception guard on the callbacks yet, and the settings parser is fed from a user-writable file.
+// inputs and end in a catch-all. It runs inside explorer, so a fault here would take the taskbar
+// with it: the settings parser is fed from a user-writable file, and a bad frame must cost one
+// repaint, not the shell. Guard.h counts consecutive faults so the timer can be disarmed.
 //
 // Layout comes from settings.json and the drawing vocabulary from the XMeters mould
 // measured in S3. Width is recomputed from the element list, so ptMinSize.x always
@@ -29,6 +30,7 @@
 #include "CustomDialog.h"
 #include "CustomMenu.h"
 #include "CustomTooltip.h"
+#include "Guard.h"
 #include "Json.h"
 #include "MetricsClient.h"
 #include "OpaqueFill.h"
@@ -215,6 +217,12 @@ namespace
 }
 
 
+/// <summary>
+/// The band object. Every method the shell calls is an exception boundary: bodies end in a
+/// catch-all because the caller is explorer, and a fault leaving a callback takes the shell with
+/// it. Methods that only assign a constant are left bare; the rest use a function-try-block so the
+/// guard sits at the boundary instead of a wrapper layer.
+/// </summary>
 class CDeskBand : public IDeskBand, public IObjectWithSite, public IPersistStream
 {
 public:
@@ -232,7 +240,7 @@ public:
 
     // ---- IUnknown ----------------------------------------------------------------
 
-    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override try
     {
         if (ppv == nullptr) return E_POINTER;
         *ppv = nullptr;
@@ -258,6 +266,11 @@ public:
         AddRef();
         return S_OK;
     }
+    catch (...)
+    {
+        pb::NoteFailure();
+        return E_FAIL;
+    }
 
     STDMETHODIMP_(ULONG) AddRef() override { return InterlockedIncrement(&_ref); }
 
@@ -270,8 +283,9 @@ public:
 
     // ---- IObjectWithSite --------------------------------------------------------
 
-    STDMETHODIMP SetSite(IUnknown* site) override
+    STDMETHODIMP SetSite(IUnknown* site) override try
     {
+        Resume();
         if (_site != nullptr) { _site->Release(); _site = nullptr; }
         _site = site;
         if (_site != nullptr) _site->AddRef();
@@ -298,13 +312,23 @@ public:
 
         return S_OK;
     }
+    catch (...)
+    {
+        pb::NoteFailure();
+        return E_FAIL;
+    }
 
-    STDMETHODIMP GetSite(REFIID riid, void** ppvSite) override
+    STDMETHODIMP GetSite(REFIID riid, void** ppvSite) override try
     {
         if (ppvSite == nullptr) return E_POINTER;
         *ppvSite = nullptr;
         if (_site == nullptr) return E_FAIL;
         return _site->QueryInterface(riid, ppvSite);
+    }
+    catch (...)
+    {
+        pb::NoteFailure();
+        return E_FAIL;
     }
 
     // ---- IPersistStream ---------------------------------------------------------
@@ -327,33 +351,51 @@ public:
 
     // ---- IOleWindow -------------------------------------------------------------
 
-    STDMETHODIMP GetWindow(HWND* hwnd) override
+    STDMETHODIMP GetWindow(HWND* hwnd) override try
     {
         if (hwnd == nullptr) return E_POINTER;
         EnsureWindow();
         *hwnd = _hwnd;
         return S_OK;
     }
+    catch (...)
+    {
+        pb::NoteFailure();
+        return E_FAIL;
+    }
     STDMETHODIMP ContextSensitiveHelp(BOOL) override { return E_NOTIMPL; }
 
     // ---- IDockingWindow ---------------------------------------------------------
 
-    STDMETHODIMP ShowDW(BOOL show) override
+    STDMETHODIMP ShowDW(BOOL show) override try
     {
+        // The shell showing the band again is also one of the ways back from Suspend: without it a
+        // halted band would stay frozen until Explorer restarts.
+        if (show) Resume();
         if (_hwnd != nullptr) ShowWindow(_hwnd, show ? SW_SHOW : SW_HIDE);
         return S_OK;
     }
-    STDMETHODIMP CloseDW(DWORD) override
+    catch (...)
+    {
+        pb::NoteFailure();
+        return S_OK;
+    }
+    STDMETHODIMP CloseDW(DWORD) override try
     {
         _tooltip.Destroy();
         if (_hwnd != nullptr) { DestroyWindow(_hwnd); _hwnd = nullptr; }
+        return S_OK;
+    }
+    catch (...)
+    {
+        pb::NoteFailure();
         return S_OK;
     }
     STDMETHODIMP ResizeBorderDW(LPCRECT, IUnknown*, BOOL) override { return E_NOTIMPL; }
 
     // ---- IDeskBand --------------------------------------------------------------
 
-    STDMETHODIMP GetBandInfo(DWORD, DWORD, DESKBANDINFO* info) override
+    STDMETHODIMP GetBandInfo(DWORD, DWORD, DESKBANDINFO* info) override try
     {
         if (info == nullptr) return E_INVALIDARG;
         if (!_settingsLoaded) ReloadSettings();
@@ -379,11 +421,16 @@ public:
         StringCchCopyW(info->wszTitle, ARRAYSIZE(info->wszTitle), L"");
         return S_OK;
     }
+    catch (...)
+    {
+        pb::NoteFailure();
+        return E_FAIL;
+    }
 
 private:
     // ---- lifecycle --------------------------------------------------------------
 
-    void ReloadSettings()
+    void ReloadSettings() try
     {
         std::wstring path;
         pb::BandSettings loaded;
@@ -394,11 +441,7 @@ private:
         _renderer.Reset(_settings);
 
         // The global refresh drives the paint timer; an element may still be slower on its own.
-        if (_hwnd != nullptr)
-        {
-            UINT interval = (UINT)(_settings.refreshMs < 200 ? 200 : _settings.refreshMs);
-            SetTimer(_hwnd, kTimerId, interval, nullptr);
-        }
+        if (_hwnd != nullptr) ArmTimer();
 
         WIN32_FILE_ATTRIBUTE_DATA data;
         if (!path.empty() && GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
@@ -410,6 +453,12 @@ private:
         {
             _settingsWriteTime = 0;
         }
+    }
+    catch (...)
+    {
+        // A settings file that cannot be read or parsed leaves the previous settings in place:
+        // the band keeps drawing what it had rather than falling back to a half-built state.
+        pb::NoteFailure();
     }
 
     void CheckSettingsChanged()
@@ -454,8 +503,7 @@ private:
 
         _tooltip.Create(_hwnd, g_hInst);
         EnsureTint(true);
-        UINT interval = (UINT)(_settings.refreshMs < 200 ? 200 : _settings.refreshMs);
-        SetTimer(_hwnd, kTimerId, interval, nullptr);
+        ArmTimer();
 
         // Paint immediately so the band is never blank while waiting for the first sample.
         Refresh(true);
@@ -517,6 +565,35 @@ private:
         return WaitForSingleObject(_refreshEvent, 0) == WAIT_OBJECT_0;
     }
 
+    void ArmTimer()
+    {
+        if (_hwnd == nullptr) return;
+        UINT interval = (UINT)(_settings.refreshMs < 200 ? 200 : _settings.refreshMs);
+        SetTimer(_hwnd, kTimerId, interval, nullptr);
+    }
+
+    /// <summary>
+    /// Back to a clean state: a band that was just added, or an explicit refresh request, clears
+    /// the fault count and re-arms the timer the limit switched off.
+    /// </summary>
+    void Resume()
+    {
+        pb::ClearFailures();
+        if (!_suspended) return;
+        _suspended = false;
+        ArmTimer();
+    }
+
+    /// <summary>
+    /// Fault limit reached: stop the timer and keep the last frame. Painting again would repeat
+    /// the same fault on every tick, which is the one thing a guest in explorer must not do.
+    /// </summary>
+    void Suspend()
+    {
+        _suspended = true;
+        if (_hwnd != nullptr) KillTimer(_hwnd, kTimerId);
+    }
+
     void Refresh(bool force)
     {
         pb::Snapshot snapshot;
@@ -536,8 +613,9 @@ private:
         UpdateTooltip();
     }
 
-    void Paint(HDC hdc)
+    void Paint(HDC hdc) try
     {
+        if (_suspended) return;
         RECT rc;
         GetClientRect(_hwnd, &rc);
         int width = rc.right - rc.left;
@@ -562,6 +640,11 @@ private:
             FrameRect(hdc, &rc, frame);
             DeleteObject(frame);
         }
+    }
+    catch (...)
+    {
+        // A half-drawn frame stays on screen for one refresh period; the next tick repaints.
+        pb::NoteFailure();
     }
 
     /// <summary>
@@ -768,6 +851,22 @@ private:
         self = (CDeskBand*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
         if (self == nullptr) return DefWindowProcW(hwnd, message, wParam, lParam);
 
+        // One boundary for every message: a fault while painting or opening a menu ends this
+        // message, not the shell. The limit lives in Guard.h and disarms the timer.
+        try
+        {
+            return Dispatch(self, hwnd, message, wParam, lParam);
+        }
+        catch (...)
+        {
+            pb::NoteFailure();
+            if (pb::FailuresReached()) self->Suspend();
+            return 0;
+        }
+    }
+
+    static LRESULT Dispatch(CDeskBand* self, HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+    {
         switch (message)
         {
         case WM_SETTINGCHANGE:
@@ -823,7 +922,9 @@ private:
                 self->CheckSettingsChanged();
                 // The dashboard's refresh button sets a named event: repaint even when the
                 // sequence did not change, otherwise pressing it looks like it did nothing.
-                self->Refresh(self->ConsumeRefreshRequest());
+                bool force = self->ConsumeRefreshRequest();
+                if (force) self->Resume();   // an explicit request is also the way back from Suspend
+                self->Refresh(force);
             }
             return 0;
 
@@ -905,6 +1006,9 @@ private:
     pb::Snapshot _snapshot;
     pb::BandTint _tint;
     ULONGLONG _tintSampledAt = 0;
+    // Set when consecutive faults hit the limit: the timer stays off and the last frame stays up
+    // until something explicit asks for the band again.
+    bool _suspended = false;
 };
 
 class CClassFactory : public IClassFactory
@@ -934,7 +1038,7 @@ public:
         return count;
     }
 
-    STDMETHODIMP CreateInstance(IUnknown* outer, REFIID riid, void** ppv) override
+    STDMETHODIMP CreateInstance(IUnknown* outer, REFIID riid, void** ppv) override try
     {
         if (outer != nullptr) return CLASS_E_NOAGGREGATION;
         if (ppv == nullptr) return E_POINTER;
@@ -945,6 +1049,12 @@ public:
         HRESULT hr = band->QueryInterface(riid, ppv);
         band->Release();
         return hr;
+    }
+    catch (...)
+    {
+        // Allocation failure reaches here as an exception, not as a null pointer.
+        pb::NoteFailure();
+        return E_OUTOFMEMORY;
     }
 
     STDMETHODIMP LockServer(BOOL lock) override
@@ -973,12 +1083,20 @@ extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID clsid, REFIID riid, void
     if (!IsEqualGUID(clsid, CLSID_QuadVitalsDeskBand)) return CLASS_E_CLASSNOTAVAILABLE;
     if (ppv == nullptr) return E_POINTER;
 
-    CClassFactory* factory = new CClassFactory();
-    if (factory == nullptr) return E_OUTOFMEMORY;
+    try
+    {
+        CClassFactory* factory = new CClassFactory();
+        if (factory == nullptr) return E_OUTOFMEMORY;
 
-    HRESULT hr = factory->QueryInterface(riid, ppv);
-    factory->Release();
-    return hr;
+        HRESULT hr = factory->QueryInterface(riid, ppv);
+        factory->Release();
+        return hr;
+    }
+    catch (...)
+    {
+        pb::NoteFailure();
+        return E_OUTOFMEMORY;
+    }
 }
 
 extern "C" HRESULT __stdcall DllCanUnloadNow()

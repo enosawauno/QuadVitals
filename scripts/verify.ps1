@@ -58,6 +58,7 @@ try {
 
     if (-not $SkipNative) {
         [void](Invoke-Step 'native DeskBand compile check' 'scripts\build-deskband.ps1' @('-Name', $gateBandName))
+        [void](Invoke-Step 'DeskBand guard probe (fault counter + boundary)' 'scripts\probe-deskband-guard.ps1' @())
     } else {
         Write-Host '[verify] native compile skipped (-SkipNative)' -ForegroundColor Yellow
     }
