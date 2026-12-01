@@ -139,9 +139,9 @@ namespace QuadVitals.Agent
                 {
                     tray.SetQuitAction(() =>
                     {
-                        // 托盘退出 = 退出整个软件：先留标记让仪表盘不要自动拉起，再同时退主机。
                         AgentExitFlag.Mark(DateTime.UtcNow);
                         SensorHostLauncher.RequestQuit();
+                        QuietDashboard();
                         tray.Quit();
                     });
                     // 第二次启动只负责告诉已有实例“我在”，不再弹诊断窗：登录任务重复触发、
@@ -161,6 +161,40 @@ namespace QuadVitals.Agent
             }
 
             return 0;
+        }
+
+
+
+        /// <summary>
+        /// Asks an open dashboard to close. It goes through the same single-instance intent channel a
+        /// second launch uses, so the window decides for itself and a missing dashboard stays missing
+        /// instead of having a window opened for it.
+        /// </summary>
+        private static void QuietDashboard()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(System.Windows.Forms.Application.ExecutablePath) ?? string.Empty;
+                string[] candidates =
+                {
+                    Path.Combine(dir, "QuadVitals.Settings.exe"),
+                    Path.Combine(Path.Combine(dir, ".."), Path.Combine("ui", "QuadVitals.Settings.exe"))
+                };
+                foreach (string candidate in candidates)
+                {
+                    if (!File.Exists(candidate)) continue;
+                    Process.Start(new ProcessStartInfo(candidate, "--close")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // 仪表盘没关掉不影响退出本体。
+            }
         }
 
         // ---- console / probe mode ----------------------------------------------------

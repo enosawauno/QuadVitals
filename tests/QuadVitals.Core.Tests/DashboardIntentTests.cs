@@ -19,6 +19,7 @@ namespace QuadVitals.Core.Tests
             Equal(DashboardIntentKind.General, DashboardIntent.Parse(new[] { "--general" }), "--general 打开通用设置");
             Equal(DashboardIntentKind.AgentStatus, DashboardIntent.Parse(new[] { "--agent-status" }), "--agent-status 打开传感器面板");
             Equal(DashboardIntentKind.About, DashboardIntent.Parse(new[] { "--about" }), "--about 切到关于页");
+            Equal(DashboardIntentKind.Close, DashboardIntent.Parse(new[] { "--close" }), "--close 请仪表盘关闭");
 
             Equal(DashboardIntentKind.Overview, DashboardIntent.Parse(new[] { "--page=overview" }), "显式概览页");
             Equal(DashboardIntentKind.Elements, DashboardIntent.Parse(new[] { "--page=elements" }), "显示项页");

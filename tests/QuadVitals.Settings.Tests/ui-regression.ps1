@@ -1854,4 +1854,9 @@ $feedbackAt = $bandSource.IndexOf('u53D1\u9001\u53CD\u9988')
 Check 'the taskbar menu lists diagnostics above feedback' (($restartAt -ge 0) -and ($diagAt -gt $restartAt) -and ($feedbackAt -gt $diagAt)) ("restart=$restartAt diagnostics=$diagAt feedback=$feedbackAt")
 Check 'the diagnostics entry opens the diagnostics window' ($bandSource -match 'case 7: OpenDashboard\(L"--diagnostics"\)') ''
 
+# 托盘退出要连仪表盘一起关：这条意图必须真的把窗口关掉，否则托盘退出了、窗口还留在桌面上。
+$closeWindow = [Activator]::CreateInstance($windowType, @('overview'))
+$closeWindow.ApplyIntent([QuadVitals.Core.DashboardIntentKind]::Close)
+Check 'the close intent closes the dashboard window' (-not $closeWindow.IsVisible) 'window still visible after Close intent'
+
 Complete-Run 'settings-ui-elements'

@@ -228,7 +228,7 @@ namespace QuadVitals.Settings
                 using (MemoryMappedViewAccessor view = _intent.CreateViewAccessor())
                 {
                     int raw = view.ReadInt32(KindOffset);
-                    if (raw < (int)DashboardIntentKind.None || raw > (int)DashboardIntentKind.AgentStatus)
+                    if (raw < (int)DashboardIntentKind.None || raw > (int)DashboardIntentKind.Close)
                         return DashboardIntentKind.None;
                     return (DashboardIntentKind)raw;
                 }

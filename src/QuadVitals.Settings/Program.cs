@@ -60,6 +60,13 @@ namespace QuadVitals.Settings
                     }
                 }
 
+                // --close 只是“请你关掉”：没有正在运行的仪表盘时什么都不做，不能反过来开一个窗口。
+                if (intent == DashboardIntentKind.Close)
+                {
+                    if (guard != null) guard.Dispose();
+                    return;
+                }
+
                 Application app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                 app.DispatcherUnhandledException += (sender, e) =>
                 {

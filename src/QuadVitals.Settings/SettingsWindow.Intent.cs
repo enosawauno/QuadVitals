@@ -34,6 +34,10 @@ namespace QuadVitals.Settings
                 case DashboardIntentKind.AgentStatus:
                     ShowPanelOverCurrent(ShowAgentStatus);
                     return;
+                case DashboardIntentKind.Close:
+                    // 托盘退出要求整个软件退出：窗口关闭就是进程结束（ShutdownMode=OnMainWindowClose）。
+                    Close();
+                    return;
             }
         }
 
@@ -48,5 +52,6 @@ namespace QuadVitals.Settings
             if (IsOverlayOpen) CloseOverlay();
             show();
         }
+
     }
 }

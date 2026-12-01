@@ -15,7 +15,9 @@ namespace QuadVitals.Core
         About = 3,
         Feedback = 4,
         General = 5,
-        AgentStatus = 6
+        AgentStatus = 6,
+        /// <summary>退出整个软件时由托盘发出，让已经打开的仪表盘自己关闭。</summary>
+        Close = 7
     }
 
     /// <summary>
@@ -57,6 +59,7 @@ namespace QuadVitals.Core
                 else if (Equals(arg, "--general")) kind = DashboardIntentKind.General;
                 else if (Equals(arg, "--agent-status")) kind = DashboardIntentKind.AgentStatus;
                 else if (Equals(arg, "--about")) kind = DashboardIntentKind.About;
+                else if (Equals(arg, "--close")) kind = DashboardIntentKind.Close;
                 else if (arg.StartsWith("--page=", StringComparison.OrdinalIgnoreCase))
                     kind = PageKind(arg.Substring("--page=".Length));
             }
