@@ -1257,8 +1257,9 @@ if ($null -eq $ovPage) { throw 'OverviewPage not found' }
         Check 'fullscreen stops the fan' (-not [bool]$isAnimating.GetValue($animCard, $null)) ''
         Check 'fullscreen stops the power card' (-not [bool]$powerIsAnimating.GetValue($animPower, $null)) ''
         $setFullscreen.Invoke($null, @($false)) | Out-Null
-        & $rewake
-        Check 'leaving fullscreen resumes the fan' (Wait-Until { [bool]$isAnimating.GetValue($animCard, $null) }) ''
+        # 窗口有 1 Hz 的策略 tick，会把 CurrentSettings 里的策略刷回去；所以唤醒要放在等待条件里
+        # 反复做，否则 verify 的时序下循环一直起不来。
+        Check 'leaving fullscreen resumes the fan' (Wait-Until { & $rewake; [bool]$isAnimating.GetValue($animCard, $null) }) ''
         Check 'leaving fullscreen resumes the power card' ([bool]$powerIsAnimating.GetValue($animPower, $null)) ''
 
         # 策略在后台切换要立刻生效：先失焦，再分别切到「失焦停止 / 全局重绘」。
@@ -1278,9 +1279,7 @@ if ($null -eq $ovPage) { throw 'OverviewPage not found' }
         $animWindow.CurrentSettings.RenderPolicy = [QuadVitals.Core.Settings]::RenderPolicyAlways
         $ovWindow.CurrentSettings.RenderPolicy = [QuadVitals.Core.Settings]::RenderPolicyAlways
         $configurePolicy.Invoke($null, @($false, $false)) | Out-Null
-        # 切回总是重绘后要唤醒一次循环，否则断言只是在等一个还没被激活的动画。
-        & $rewake
-        Check 'switching back to always resumes the fan while backgrounded' (Wait-Until { [bool]$isAnimating.GetValue($animCard, $null) }) ''
+        Check 'switching back to always resumes the fan while backgrounded' (Wait-Until { & $rewake; [bool]$isAnimating.GetValue($animCard, $null) }) ''
         Check 'switching back to always resumes the power card while backgrounded' ([bool]$powerIsAnimating.GetValue($animPower, $null)) ''
 
         # 最小化：两张卡都停；还原后都恢复。
