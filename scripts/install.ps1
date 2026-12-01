@@ -1,4 +1,4 @@
-# QuadVitals installer.
+﻿# QuadVitals installer.
 #
 # Copies a built tree into the Program Files install folder (administrator-only), registers the
 # DeskBand for the current user (HKCU), creates the logon task when asked, and starts the agent.

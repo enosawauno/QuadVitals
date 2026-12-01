@@ -1,4 +1,4 @@
-# One-click dev launcher for QuadVitals (Agent + dashboard).
+﻿# One-click dev launcher for QuadVitals (Agent + dashboard).
 #
 #   scripts\launch-dev.ps1              # restart the dev app; rebuilds only if sources changed
 #   powershell -File scripts\launch-dev.ps1 -Build     # force a full rebuild

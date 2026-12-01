@@ -1,4 +1,4 @@
-# General settings dialog suite (title-bar gear panel).
+﻿# General settings dialog suite (title-bar gear panel).
 #
 # Why it is its own file: the element-list suite crossed 1800 lines, and this panel is a self-contained
 # surface (a gear overlay with its own rows and groups) that only needs one window. The shared harness

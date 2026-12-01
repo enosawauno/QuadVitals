@@ -1,4 +1,4 @@
-# S4 verification: start the agent from its logon task (highest privileges), check that
+﻿# S4 verification: start the agent from its logon task (highest privileges), check that
 #   - it really keeps running elevated (temperature sensors come alive), and
 #   - stopping it makes the published snapshot go stale -> the band would show "--" within 3 s
 #.

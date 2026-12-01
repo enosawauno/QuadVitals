@@ -1206,13 +1206,12 @@ if ($null -eq $ovPage) { throw 'OverviewPage not found' }
         $hoverEnter.RoutedEvent = [System.Windows.Input.Mouse]::MouseEnterEvent
         $animCard.RaiseEvent($hoverEnter)
         $animPower.RaiseEvent($hoverEnter)
-        Pump 250
-        Check 'hover policy runs the fan while hovered' ([bool]$isAnimating.GetValue($animCard, $null)) ''
-        Check 'hover policy runs the power card while hovered' ([bool]$powerIsAnimating.GetValue($animPower, $null)) ''
+        # 固定的 Pump 只说明“等了 250 ms”，不代表动画循环跑过一拍；机器忙时会误报。
+        Check 'hover policy runs the fan while hovered' (Wait-Until { [bool]$isAnimating.GetValue($animCard, $null) }) ''
+        Check 'hover policy runs the power card while hovered' (Wait-Until { [bool]$powerIsAnimating.GetValue($animPower, $null) }) ''
         $fanDeact.Invoke($animWindow, [EventArgs]::Empty) | Out-Null
         $powDeact.Invoke($animWindow, [EventArgs]::Empty) | Out-Null
-        Pump 250
-        Check 'hover policy ignores focus loss while hovered' (([bool]$isAnimating.GetValue($animCard, $null)) -and ([bool]$powerIsAnimating.GetValue($animPower, $null))) ''
+        Check 'hover policy ignores focus loss while hovered' (Wait-Until { ([bool]$isAnimating.GetValue($animCard, $null)) -and ([bool]$powerIsAnimating.GetValue($animPower, $null)) }) ''
         $hoverLeave = New-Object System.Windows.Input.MouseEventArgs([System.Windows.Input.Mouse]::PrimaryDevice, 0)
         $hoverLeave.RoutedEvent = [System.Windows.Input.Mouse]::MouseLeaveEvent
         $animCard.RaiseEvent($hoverLeave)
@@ -1252,14 +1251,14 @@ if ($null -eq $ovPage) { throw 'OverviewPage not found' }
         $ovWindow.CurrentSettings.RenderPolicy = [QuadVitals.Core.Settings]::RenderPolicyFullscreen
         $configurePolicy.Invoke($null, @($false, $true)) | Out-Null
         & $rewake
-        Check 'fullscreen policy runs both cards while not fullscreen' (([bool]$isAnimating.GetValue($animCard, $null)) -and ([bool]$powerIsAnimating.GetValue($animPower, $null))) ''
+        Check 'fullscreen policy runs both cards while not fullscreen' (Wait-Until { ([bool]$isAnimating.GetValue($animCard, $null)) -and ([bool]$powerIsAnimating.GetValue($animPower, $null)) }) ''
         $setFullscreen.Invoke($null, @($true)) | Out-Null
         Pump 300
         Check 'fullscreen stops the fan' (-not [bool]$isAnimating.GetValue($animCard, $null)) ''
         Check 'fullscreen stops the power card' (-not [bool]$powerIsAnimating.GetValue($animPower, $null)) ''
         $setFullscreen.Invoke($null, @($false)) | Out-Null
         & $rewake
-        Check 'leaving fullscreen resumes the fan' ([bool]$isAnimating.GetValue($animCard, $null)) ''
+        Check 'leaving fullscreen resumes the fan' (Wait-Until { [bool]$isAnimating.GetValue($animCard, $null) }) ''
         Check 'leaving fullscreen resumes the power card' ([bool]$powerIsAnimating.GetValue($animPower, $null)) ''
 
         # 策略在后台切换要立刻生效：先失焦，再分别切到「失焦停止 / 全局重绘」。
@@ -1279,8 +1278,9 @@ if ($null -eq $ovPage) { throw 'OverviewPage not found' }
         $animWindow.CurrentSettings.RenderPolicy = [QuadVitals.Core.Settings]::RenderPolicyAlways
         $ovWindow.CurrentSettings.RenderPolicy = [QuadVitals.Core.Settings]::RenderPolicyAlways
         $configurePolicy.Invoke($null, @($false, $false)) | Out-Null
-        Pump 250
-        Check 'switching back to always resumes the fan while backgrounded' ([bool]$isAnimating.GetValue($animCard, $null)) ''
+        # 切回总是重绘后要唤醒一次循环，否则断言只是在等一个还没被激活的动画。
+        & $rewake
+        Check 'switching back to always resumes the fan while backgrounded' (Wait-Until { [bool]$isAnimating.GetValue($animCard, $null) }) ''
         Check 'switching back to always resumes the power card while backgrounded' ([bool]$powerIsAnimating.GetValue($animPower, $null)) ''
 
         # 最小化：两张卡都停；还原后都恢复。

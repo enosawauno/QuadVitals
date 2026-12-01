@@ -1,4 +1,4 @@
-# Full local check: Core assertions + UI/Agent compile + behaviour suites + native build check + DPI probe.
+﻿# Full local check: Core assertions + UI/Agent compile + behaviour suites + native build check + DPI probe.
 # Runtime agent tests are opt-in because they stop an already-running tray agent.
 # ASCII-only: PowerShell 5.1 misreads BOM-less UTF-8 as GBK.
 param(
@@ -9,13 +9,16 @@ param(
     [switch]$SkipNative,
     [switch]$SkipProbe,
     [string]$ReleaseVersion = '',
-    [switch]$ReleaseLocalOnly
+    [switch]$ReleaseLocalOnly,
+    [switch]$Timings
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $failed = 0
+$stepTimes = New-Object System.Collections.Generic.List[object]
+$totalWatch = [Diagnostics.Stopwatch]::StartNew()
 $gateBandName = 'QuadVitalsDeskBandGateCheck'
 
 function Invoke-Step([string]$title, [string]$script, [string[]]$arguments) {
@@ -23,7 +26,12 @@ function Invoke-Step([string]$title, [string]$script, [string[]]$arguments) {
     Write-Host "== $title" -ForegroundColor Cyan
     # Out-Host: the caller discards this function's return value, and a child process's stdout would
     # otherwise be captured into it - the step would run with its whole log thrown away.
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root $script) @arguments | Out-Host
+    $watch.Stop()
+    $seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+    $script:stepTimes.Add([pscustomobject]@{ Step = $title; Seconds = $seconds })
+    if ($Timings) { Write-Host ("[verify] {0,6:N1}s  {1}" -f $seconds, $title) -ForegroundColor DarkGray }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[verify] FAILED: $title (exit $LASTEXITCODE)" -ForegroundColor Red
         $script:failed++
@@ -116,6 +124,13 @@ finally {
 }
 
 Write-Host ''
+$totalWatch.Stop()
+# 每步耗时按大到小排，顺序就是“想提速先动谁”。
+foreach ($entry in ($stepTimes | Sort-Object Seconds -Descending)) {
+    Write-Host ("  {0,6:N1}s  {1}" -f $entry.Seconds, $entry.Step) -ForegroundColor DarkGray
+}
+Write-Host ("  {0,6:N1}s  total" -f $totalWatch.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+
 if ($failed -gt 0) {
     Write-Host "[verify] FAILED: $failed step(s)" -ForegroundColor Red
     exit 1

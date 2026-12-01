@@ -1,4 +1,4 @@
-# Behaviour regression suite for the installer / uninstaller wizard.
+﻿# Behaviour regression suite for the installer / uninstaller wizard.
 #
 # Why this file exists: every rule below was broken at least once, and the only check back then was a
 # throwaway --preview screenshot under build\tmp - which nothing ever ran. So each rule is now one

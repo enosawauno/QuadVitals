@@ -1,4 +1,4 @@
-# Tray-mode checks: tray mode runs, single instance is enforced, --status works from another
+﻿# Tray-mode checks: tray mode runs, single instance is enforced, --status works from another
 # process, and --exit cleans up (no orphan process, shared memory released).
 param([int]$StartupSeconds = 8)
 $ErrorActionPreference = 'Stop'

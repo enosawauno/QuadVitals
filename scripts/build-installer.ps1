@@ -1,4 +1,4 @@
-# Build the single-file installer: QuadVitals-Setup-<version>.exe (WPF, no console).
+﻿# Build the single-file installer: QuadVitals-Setup-<version>.exe (WPF, no console).
 #
 # The payload is the zip that make-release.ps1 produces, embedded as a managed resource; the
 # QuadVitals.UI design system (plus the Core it needs) is embedded too, so the installer shows the
