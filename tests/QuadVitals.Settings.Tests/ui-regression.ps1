@@ -1600,10 +1600,11 @@ $recoveryType = $asm.GetType('QuadVitals.Settings.AgentAutoRecovery')
 $staticFlags = [Reflection.BindingFlags]'Static,Public,NonPublic'
 $should = $recoveryType.GetMethod('ShouldAttempt', $staticFlags)
 $nowUtc = [DateTime]::UtcNow
-Check 'auto recovery waits one confirming tick' (-not $should.Invoke($null, @($false, 1, 0, $nowUtc, [DateTime]::MinValue))) ''
-Check 'auto recovery fires when due' ($should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue))) ''
-Check 'auto recovery stops after five attempts' (-not $should.Invoke($null, @($false, 9, 5, $nowUtc, [DateTime]::MinValue))) ''
-Check 'auto recovery does nothing while alive' (-not $should.Invoke($null, @($true, 9, 0, $nowUtc, [DateTime]::MinValue))) ''
+Check 'auto recovery waits one confirming tick' (-not $should.Invoke($null, @($false, 1, 0, $nowUtc, [DateTime]::MinValue, $false))) ''
+Check 'auto recovery fires when due' ($should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue, $false))) ''
+Check 'a quit from the tray is not treated as a crash' (-not $should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue, $true))) ''
+Check 'auto recovery stops after five attempts' (-not $should.Invoke($null, @($false, 9, 5, $nowUtc, [DateTime]::MinValue, $false))) ''
+Check 'auto recovery does nothing while alive' (-not $should.Invoke($null, @($true, 9, 0, $nowUtc, [DateTime]::MinValue, $false))) ''
 # Recording and manual demos need a dashboard that stays offline until a person clicks, so the
 # watchdog has an environment switch. It exists only in a -DevTools build; a release binary must
 # ignore the variable entirely.
@@ -1611,14 +1612,14 @@ $env:QUADVITALS_NO_AUTO_RECOVERY = '1'
 try {
     $devTools = [bool]$recoveryType.GetField('DevToolsAvailable', $staticFlags).GetValue($null)
     if ($devTools) {
-        Check 'the recording switch stops an automatic start' (-not $should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue))) ''
+        Check 'the recording switch stops an automatic start' (-not $should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue, $false))) ''
     } else {
-        Check 'a release build ignores the recording switch' ($should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue))) ''
+        Check 'a release build ignores the recording switch' ($should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue, $false))) ''
     }
 } finally {
     Remove-Item Env:\QUADVITALS_NO_AUTO_RECOVERY -ErrorAction SilentlyContinue
 }
-Check 'auto recovery fires again once the switch is gone' ($should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue))) ''
+Check 'auto recovery fires again once the switch is gone' ($should.Invoke($null, @($false, 2, 0, $nowUtc, [DateTime]::MinValue, $false))) ''
 $statusType = $asm.GetType('QuadVitals.Settings.AgentStatusDialog')
 $autoLine = $statusType.GetMethod('AutoRecoveryLine', $staticFlags).Invoke($null, @())
 Check 'the status panel quotes the live backoff' (($autoLine -like '*3 / 5 / 10 / 30*') -and ($autoLine -notlike '*60*')) ("line=$autoLine")

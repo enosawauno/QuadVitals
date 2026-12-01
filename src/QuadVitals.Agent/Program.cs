@@ -132,9 +132,18 @@ namespace QuadVitals.Agent
             {
                 runtime.Start();
 
+                // 本次是正常启动：上一轮的“手动退出”标记到此失效，仪表盘可以照常自动恢复。
+                AgentExitFlag.Clear();
+
                 using (TrayHost tray = new TrayHost(runtime, settings, null))
                 {
-                    tray.SetQuitAction(() => tray.Quit());
+                    tray.SetQuitAction(() =>
+                    {
+                        // 托盘退出 = 退出整个软件：先留标记让仪表盘不要自动拉起，再同时退主机。
+                        AgentExitFlag.Mark(DateTime.UtcNow);
+                        SensorHostLauncher.RequestQuit();
+                        tray.Quit();
+                    });
                     // 第二次启动只负责告诉已有实例“我在”，不再弹诊断窗：登录任务重复触发、
                     // 脚本重启与更新拉起都会走到这里，一弹就是一个盖住其他窗口的深色面板。
                     // 诊断信息改由托盘菜单与任务栏右键菜单打开。

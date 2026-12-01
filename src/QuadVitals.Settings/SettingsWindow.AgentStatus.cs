@@ -56,6 +56,8 @@ namespace QuadVitals.Settings
         /// </summary>
         public void StartAgentFromDialog()
         {
+            // 点“启动传感器”就是显式要求运行：先清标记，免得下次又被当成手动退出。
+            AgentExitFlag.Clear();
             string error = AgentLauncher.Start();
             if (error != null)
             {
@@ -117,7 +119,7 @@ namespace QuadVitals.Settings
             _metricWatch.AgentOffline();
             _deadTicks++;
             if (!AgentAutoRecovery.ShouldAttempt(false, _deadTicks, _autoStartAttempts,
-                    DateTime.UtcNow, _nextAutoStartUtc)) return;
+                    DateTime.UtcNow, _nextAutoStartUtc, AgentExitFlag.IsSet())) return;
 
             _autoStartAttempts++;
             _nextAutoStartUtc = DateTime.UtcNow.AddSeconds(AgentAutoRecovery.DelayAfterAttempt(_autoStartAttempts));

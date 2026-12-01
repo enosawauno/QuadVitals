@@ -1,6 +1,6 @@
 {
   "_comment": "Assertion floors. Suites may add assertions, never remove them: removing one is how a fixed bug comes back.",
-  "settings-ui": 743,
+  "settings-ui": 744,
   "setup": 113,
   "temperature-recovery": 34,
   "sensor-runtime": 19

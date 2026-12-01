@@ -22,9 +22,12 @@ namespace QuadVitals.Settings
         }
 
         /// <summary>True when another automatic start should be issued now.</summary>
-        public static bool ShouldAttempt(bool alive, int deadTicks, int attempts, DateTime nowUtc, DateTime nextAllowedUtc)
+        public static bool ShouldAttempt(bool alive, int deadTicks, int attempts, DateTime nowUtc,
+                                         DateTime nextAllowedUtc, bool manualExit)
         {
             if (AutoRecoveryDisabled) return false;
+            // 托盘里点过退出：这不是崩溃，拉起要等下一次显式启动。
+            if (manualExit) return false;
             if (alive) return false;
             if (deadTicks < 2) return false;
             if (attempts < 0 || attempts >= DelaysSeconds.Length) return false;
