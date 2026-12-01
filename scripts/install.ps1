@@ -15,6 +15,7 @@
 # ASCII only: PS 5.1 misreads BOM-less UTF-8 as GBK.
 param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'QuadVitals'),
+    [string]$SetupExe = '',
     [switch]$Task,
     [switch]$NoTask,
     [switch]$NoStart
@@ -202,6 +203,10 @@ public static class QVInstallNative {
 $relocated = Join-Path $env:ProgramData 'QuadVitals\temp'
 New-Item -ItemType Directory -Path $relocated -Force | Out-Null
 & icacls $relocated /grant '*S-1-5-32-545:(OI)(CI)M' /T /C | Out-Null
+# The root shell outlives the uninstall (its temp folder is in use until the process exits), so the
+# user-level cleanup at the next sign-in needs to be allowed to remove it once it is empty. Delete
+# rights only: the updates folder carries its own protected DACL and stays closed to the user.
+& icacls (Split-Path -Parent $relocated) /grant '*S-1-5-32-545:(D)' /C | Out-Null
 
 # ---------------------------------------------------------------- release band ----
 # ---------------------------------------------------------------- locked band dll ----
@@ -256,6 +261,17 @@ foreach ($item in $optional) {
     if (Test-Path -LiteralPath $item.Src) {
         Copy-WithRetry $item.Src (Join-Path $InstallDir $item.Dst)
         Write-Host "  $($item.Dst)"
+    }
+}
+
+# ---------------------------------------------------------------- uninstaller copy ----
+# The wizard runs unelevated, so it cannot place this copy itself. Without it, 应用和功能 and the
+# start-menu entry point at the downloaded exe, which the user may delete right after installing.
+if ($SetupExe -and (Test-Path -LiteralPath $SetupExe)) {
+    $uninstallTarget = Join-Path $InstallDir 'QuadVitals-Uninstall.exe'
+    if (-not [string]::Equals([IO.Path]::GetFullPath($SetupExe), [IO.Path]::GetFullPath($uninstallTarget), [StringComparison]::OrdinalIgnoreCase)) {
+        Copy-WithRetry $SetupExe $uninstallTarget
+        Write-Host '  QuadVitals-Uninstall.exe'
     }
 }
 

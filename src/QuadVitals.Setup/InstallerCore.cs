@@ -190,7 +190,11 @@ namespace QuadVitals.Setup
 
             string arguments = " -InstallDir \"" + installDir + "\"" +
                                (createTask ? " -Task" : " -NoTask") +
-                               (startAgent ? string.Empty : " -NoStart");
+                               (startAgent ? string.Empty : " -NoStart") +
+                               // The wizard cannot write to a Program Files folder (it runs unelevated),
+                               // so the installed uninstaller copy is placed by the elevated script from
+                               // the exe that started this install.
+                               " -SetupExe \"" + SelfPath() + "\"";
 
             // Driver installation and the logon task share one elevation at the start of installation.
             int exitCode;
@@ -542,6 +546,7 @@ namespace QuadVitals.Setup
             }
             TryDeleteLeftovers(installDir);
             ScheduleEmptyInstallDirCleanup(installDir);
+            ScheduleRelocatedCleanup(installDir);
             // The uninstall script stops Explorer to release the band DLL, so the shell has to come back
             // from this unelevated process - an elevated Explorer would hand the desktop an admin token.
             EnsureShellRunning();
@@ -888,18 +893,24 @@ namespace QuadVitals.Setup
         private string CopySelfInto(string installDir)
         {
             string self = SelfPath();
+            string target = Path.Combine(installDir, SetupExeName);
+            if (string.Equals(self, target, StringComparison.OrdinalIgnoreCase)) return target;
             try
             {
-                string target = Path.Combine(installDir, SetupExeName);
-                if (!string.Equals(self, target, StringComparison.OrdinalIgnoreCase))
-                {
-                    Directory.CreateDirectory(installDir);
-                    File.Copy(self, target, true);
-                }
+                Directory.CreateDirectory(installDir);
+                File.Copy(self, target, true);
                 return target;
             }
             catch (Exception ex)
             {
+                // Expected: the wizard is unelevated and the install folder is not user-writable.
+                // The elevated install script has already put the copy there, so prefer it over the
+                // downloaded file: a user may delete that file the moment the install ends.
+                if (File.Exists(target))
+                {
+                    Log("安装器副本由安装脚本写入：" + target);
+                    return target;
+                }
                 Log("复制安装器失败：" + ex.GetType().Name);
                 return self;
             }

@@ -392,10 +392,71 @@ Check 'the handed-off copy cannot hand off again' ($programSource.Contains('--re
 Check 'the uninstaller restarts the shell before deleting' ($coreSource.Contains('RestartShellForUninstall')) ''
 Check 'a silent uninstall schedules the empty install folder for cleanup' ($cleanupSource.Contains('QuadVitalsCleanup')) ''
 Check 'the empty folder cleanup is a RunOnce entry' ($cleanupSource.Contains('RunOnce')) ''
-Check 'the empty folder cleanup only fires when the agent exe is absent' ($cleanupSource.Contains('if not exist')) ''
-Check 'the empty folder cleanup removes the folder with rmdir' ($cleanupSource.Contains('rmdir /s /q')) ''
+# The command itself is behaviour, not a comment: build it and read it.
+$staticFlags = [Reflection.BindingFlags]'NonPublic,Static'
+$buildCleanup = $coreType.GetMethod('BuildEmptyInstallDirCleanupCommand', $staticFlags)
+Check 'the cleanup command can be built without a registry' ($buildCleanup -ne $null) ''
+$cleanupCommand = [string]$buildCleanup.Invoke($null, [object[]]@('C:\Program Files\QuadVitals\'))
+Check 'the cleanup command only fires when the agent exe is absent' ($cleanupCommand.Contains('if not exist "C:\Program Files\QuadVitals\QuadVitals.Agent.exe"')) $cleanupCommand
+Check 'the cleanup command removes the folder with rmdir' ($cleanupCommand.Contains('rmdir /s /q "C:\Program Files\QuadVitals"')) $cleanupCommand
+Check 'the cleanup command drops the trailing separator' (-not $cleanupCommand.Contains('QuadVitals\"')) $cleanupCommand
+Check 'no install folder means no cleanup command' ($null -eq $buildCleanup.Invoke($null, [object[]]@(''))) ''
+$cleanupCallSites = ([regex]::Matches(($coreSource + $cleanupSource), 'ScheduleEmptyInstallDirCleanup\(')).Count
+Check 'the cleanup is scheduled from exactly one place' ($cleanupCallSites -eq 2) "definition+call=$cleanupCallSites"
+# Run the same command the sign-in will run, on throwaway folders: the guard is the part that must
+# hold when a reinstall beats the next sign-in.
+function Invoke-CleanupCommand([string]$command) {
+    & cmd.exe /c ($command.Substring($command.IndexOf('/c ') + 3)) | Out-Null
+}
+$guardRoot = Join-Path $env:TEMP ('qv-runonce-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$emptyRoot = Join-Path $env:TEMP ('qv-runonce-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    New-Item -ItemType Directory -Path $guardRoot -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $guardRoot 'QuadVitals.Agent.exe') -Value 'x'
+    Invoke-CleanupCommand ([string]$buildCleanup.Invoke($null, [object[]]@([string]$guardRoot)))
+    Check 'the cleanup command leaves a reinstalled folder alone' (Test-Path -LiteralPath (Join-Path $guardRoot 'QuadVitals.Agent.exe')) ''
+
+    New-Item -ItemType Directory -Path $emptyRoot -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $emptyRoot 'leftover.log') -Value 'x'
+    Invoke-CleanupCommand ([string]$buildCleanup.Invoke($null, [object[]]@([string]$emptyRoot)))
+    Check 'the cleanup command deletes a folder that has no agent exe' (-not (Test-Path -LiteralPath $emptyRoot)) ''
+} finally {
+    Remove-Item -LiteralPath $guardRoot, $emptyRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# The uninstaller cannot delete the ProgramData copy it runs from, and the script's reboot scheduling
+# left PendingFileRenameOperations empty (measured), so a sign-in cleanup covers it. Run it against a
+# throwaway root: the real one holds the live updates folder.
+$buildRelocated = $coreType.GetMethod('BuildRelocatedCleanupCommand', $staticFlags, $null,
+    [Type[]]@([string], [string]), $null)
+Check 'the relocated-copy cleanup can be built' ($buildRelocated -ne $null) ''
+$fakeRoot = Join-Path $env:TEMP ('qv-pd-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$quitDir = Join-Path $env:TEMP ('qv-quit-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    New-Item -ItemType Directory -Path (Join-Path $fakeRoot 'temp\QuadVitals-Uninstall-aaaa1111') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fakeRoot 'temp\QuadVitals-Uninstall-aaaa1111\QuadVitals-Uninstall.exe') -Value 'x'
+    $relocatedCommand = [string]$buildRelocated.Invoke($null, [object[]]@([string]$quitDir, [string]$fakeRoot))
+    Check 'the relocated-copy cleanup is guarded by the agent exe' ($relocatedCommand.Contains('if not exist')) $relocatedCommand
+    Invoke-CleanupCommand $relocatedCommand
+    Check 'the relocated-copy cleanup removes the whole ProgramData tree' (-not (Test-Path -LiteralPath $fakeRoot)) ''
+
+    New-Item -ItemType Directory -Path (Join-Path $fakeRoot 'temp\QuadVitals-Uninstall-bbbb2222') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fakeRoot 'temp\QuadVitals-Uninstall-bbbb2222\QuadVitals-Uninstall.exe') -Value 'x'
+    New-Item -ItemType Directory -Path $quitDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $quitDir 'QuadVitals.Agent.exe') -Value 'x'
+    Invoke-CleanupCommand ([string]$buildRelocated.Invoke($null, [object[]]@([string]$quitDir, [string]$fakeRoot)))
+    Check 'a reinstall keeps the copy tree' (Test-Path -LiteralPath $fakeRoot) ''
+} finally {
+    Remove-Item -LiteralPath $fakeRoot, $quitDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 Check 'a locked leftover is queued for the next restart' ($uninstallSource.Contains('Schedule-DeleteAtReboot')) ''
 Check 'a custom install folder is the uninstall target' ($progressSource.Contains('InstallerCore.InstalledDir')) ''
+# The wizard cannot write to Program Files, so the installed uninstaller copy has to come from the
+# elevated script; otherwise 应用和功能 points at the file the user downloaded and may delete.
+Check 'the install script is told which exe started the install' ($installSource.Contains('[string]$SetupExe')) ''
+Check 'the elevated script places the installed uninstaller' ($installSource.Contains("'QuadVitals-Uninstall.exe'")) ''
+Check 'the wizard passes its own path to the install script' ($coreSource.Contains(' -SetupExe \"')) ''
+Check 'the wizard prefers the copy the script placed over its own path' ($coreSource.Contains('File.Exists(target)')) ''
 Check 'the upgrade removes the old driver service' ($installSource.Contains('Remove-LegacyAgentServices')) ''
 Check 'the uninstaller removes the old driver service' ($uninstallSource.Contains('Remove-LegacyAgentServices')) ''
 Check 'the cleanup targets an exact service name and checks the image path' (($legacySource.Contains('R0QuadVitals_Agent')) -and ($legacySource.Contains('ImagePath')) -and ($legacySource.Contains('QuadVitals'))) ''
