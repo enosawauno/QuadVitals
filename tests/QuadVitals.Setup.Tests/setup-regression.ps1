@@ -408,6 +408,9 @@ Check 'the logon task points at the sensor host' (($installSource.Contains("'Qua
 Check 'the agent autostarts without a task' (($installSource.Contains('CurrentVersion\Run')) -and ($installSource.Contains("'QuadVitals Agent'"))) ''
 Check 'the setup recognises the renamed task' ($coreSource.Contains('QuadVitals Sensor')) ''
 Check 'the dashboard starts the sensor host' ($agentLauncherSource.Contains('QuadVitals.SensorHost.exe')) ''
+Check 'the logon task has a logon trigger' (($installTaskSource.Contains('New-ScheduledTaskTrigger -AtLogOn')) -and ($installTaskSource.Contains('-Trigger $trigger'))) ''
+Check 'the repair path also writes the logon trigger' (($agentLauncherSource.Contains('New-ScheduledTaskTrigger -AtLogOn')) -and ($agentLauncherSource.Contains('-Trigger $trigger'))) ''
+Check 'restarting the sensor leaves the agent running' (-not $agentLauncherSource.Contains('AgentControl.RequestQuit')) ''
 
 $win.Close()
 $win2.Close()

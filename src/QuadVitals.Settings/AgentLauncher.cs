@@ -177,8 +177,9 @@ namespace QuadVitals.Settings
                 "$settings.DisallowStartIfOnBatteries = $" + (monitorOnBattery ? "false" : "true"),
                 "$settings.StopIfGoingOnBatteries = $" + (monitorOnBattery ? "false" : "true"),
                 "$settings.ExecutionTimeLimit = 'PT0S'",
+                "$trigger = New-ScheduledTaskTrigger -AtLogOn",
                 "Register-ScheduledTask -TaskName " + PsQuote(TaskName) +
-                    " -Action $action -Principal $principal -Settings $settings -Force | Out-Null",
+                    " -Action $action -Principal $principal -Settings $settings -Trigger $trigger -Force | Out-Null",
                 string.Empty
             });
 
@@ -240,8 +241,10 @@ namespace QuadVitals.Settings
         /// </summary>
         public static bool RequestExit()
         {
+            // Only the host is restarted here. The agent is the publisher: it stays up and keeps the
+            // shared-memory frame and the other metrics alive while the host rebuilds its sessions,
+            // which is also why the restart no longer looks like "no new data" in the dashboard.
             bool asked = SensorHostControl.RequestQuit();
-            if (AgentControl.RequestQuit()) asked = true;
             if (RunSchtasks("/End")) asked = true;
             return asked;
         }

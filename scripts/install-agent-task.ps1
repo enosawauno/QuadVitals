@@ -62,7 +62,10 @@ $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew
 $settings.DisallowStartIfOnBatteries = -not $MonitorOnBattery
 $settings.StopIfGoingOnBatteries = -not $MonitorOnBattery
 $settings.ExecutionTimeLimit = 'PT0S'
-Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+# A task with no trigger never fires: Register-ScheduledTask does not default to logon. This is how
+# "start with Windows" silently stopped working when the battery fields moved to this API.
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings -Trigger $trigger -Force | Out-Null
 
 "task installed"
 # Deliberately no `schtasks /Query /FO LIST /V` here: that output is in the console OEM code page and
